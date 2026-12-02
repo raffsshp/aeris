@@ -19,6 +19,10 @@ public static class Program {
             CultureInfo.DefaultThreadCurrentCulture=CultureInfo.GetCultureInfo("en-US");
             CultureInfo.DefaultThreadCurrentUICulture=CultureInfo.GetCultureInfo("en-US");
             FrameworkElement.LanguageProperty.OverrideMetadata(typeof(FrameworkElement),new FrameworkPropertyMetadata(XmlLanguage.GetLanguage("en-US")));
+            if(args.Contains("--service")){System.ServiceProcess.ServiceBase.Run(new ThermalService());return 0;}
+            if(args.Contains("--service-install")){ThermalService.Install();return 0;}
+            if(args.Contains("--service-remove")){ThermalService.Remove();return 0;}
+            if(args.Contains("--service-stop")){ThermalService.StopInstalled();return 0;}
             if(args.Contains("--self-test")) return SelfTests.Run(args.LastOrDefault()!);
             if(args.Length==2 && args[0]=="--display-roundtrip-probe") {
                 var panel=DisplayControl.Discover().Single(d=>d.Internal);int original=panel.Brightness!.Value;
@@ -68,13 +72,14 @@ public static class Program {
                 }
                 return 0;
             }
-            bool demo=args.Contains("--demo") || args.Contains("--preview") || args.Contains("--ui-self-test");
+            bool demo=args.Contains("--demo") || args.Contains("--preview") || args.Contains("--ui-self-test") || args.Contains("--startup-self-test");
             if(!demo && !IsAdministrator()) {
                 var start=new ProcessStartInfo(Environment.ProcessPath!) {UseShellExecute=true,Verb="runas"};
                 foreach(string arg in args) start.ArgumentList.Add(arg);
                 Process.Start(start);return 0;
             }
             if(args.Length==2 && args[0]=="--fan-capabilities-probe"){using var hardware=new WmiHardware();Storage.Write(Path.GetFullPath(args[1]),hardware.DescribeCapabilities());return 0;}
+            if(args.Length==2 && args[0]=="--service-integration-test")return ServiceIntegrationTests.Run(args[1]);
             string suffix=WindowsIdentity.GetCurrent().User!.Value+(demo?".Demo":"");
             if((args.Contains("--replace-running") || args.Contains("--fan-hardware-probe")) && !demo) {
                 var close=new ProcessStartInfo(Environment.ProcessPath!){UseShellExecute=false,CreateNoWindow=true};close.ArgumentList.Add("--quit-wait");
@@ -85,23 +90,26 @@ public static class Program {
             using var show=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\Aeris.Show."+suffix);
             using var quit=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\Aeris.Quit."+suffix);
             if(!first){show.Set();return 0;}
-            if(args.Length==2 && args[0]=="--fan-hardware-probe")return FanHardwareProbe.Run(Path.GetFullPath(args[1]));
-            if(!demo)Storage.Log($"Aeris 1.4.1 started: {Environment.ProcessPath}");
+            if(args.Length==2 && args[0]=="--fan-hardware-probe"){using var owner=ThermalOwnership.Acquire();try{return FanHardwareProbe.Run(Path.GetFullPath(args[1]));}finally{owner.ReleaseMutex();}}
+            if(!demo)Storage.Log($"Aeris 1.5.0 started: {Environment.ProcessPath}");
             var app=new System.Windows.Application {ShutdownMode=ShutdownMode.OnExplicitShutdown};
             app.DispatcherUnhandledException+=(_,e)=>{Storage.Log(e.Exception.ToString());System.Windows.MessageBox.Show(e.Exception.Message,"Aeris");e.Handled=true;};
-            var window=new MainWindow(demo,show,quit);
-            if(args.Contains("--screen") || args.Contains("--g5"))window.MainTabs.SelectedIndex=1;
-            if(args.Contains("--keyboard"))window.MainTabs.SelectedIndex=2;
+            var window=new MainWindow(demo,show,quit,args.Contains("--startup-self-test")?new AppPreferences(ThermalMode.Max):null);
+            if(args.Contains("--keyboard"))window.MainTabs.SelectedIndex=1;
             app.MainWindow=window;
+            if(args.Contains("--light"))ThemePalette.Apply(window,AppTheme.Light);
+            if(args.Contains("--dark"))ThemePalette.Apply(window,AppTheme.Dark);
             int testExit=0;
-            if(args.Contains("--ui-self-test")) {
+            if(args.Contains("--startup-self-test")) {
+                var timer=new DispatcherTimer{Interval=TimeSpan.FromSeconds(1)};
+                timer.Tick+=(_,_)=>{timer.Stop();testExit=UiTests.RunHiddenStartup(window,args[Array.IndexOf(args,"--startup-self-test")+1]);window.Exit();};timer.Start();
+            } else if(args.Contains("--ui-self-test")) {
                 window.Loaded+=async(_,_)=>{int i=Array.IndexOf(args,"--ui-self-test");testExit=await UiTests.Run(window,args[i+1]);window.Exit();};
                 window.Show();
             } else if(args.Contains("--preview")) {
                 window.Show();
                 Window? previewWindow=null;
                 if(args.Contains("--picker")){previewWindow=new ColorPickerWindow(window,System.Windows.Media.Color.FromRgb(133,227,187));previewWindow.Show();}
-                if(args.Contains("--g5")){var screen=window.ScreenPanel;screen.DisplayList.SelectedItem=screen.DisplayList.Items.Cast<DisplayEntry>().Single(d=>d.SoftwareDimming);screen.BrightnessSlider.Value=70;}
                 var timer=new DispatcherTimer {Interval=TimeSpan.FromMilliseconds(800)};
                 timer.Tick+=(_,_)=>{
                     timer.Stop();
@@ -114,7 +122,7 @@ public static class Program {
         } catch(Exception e) {
             Storage.Log(e.ToString());
             if(args.Length==2 && args[0].EndsWith("-probe",StringComparison.Ordinal)){Storage.Write(Path.GetFullPath(args[1]),new{Error=e.Message});return 1;}
-            if(!args.Contains("--watchdog") && !args.Contains("--self-test")) System.Windows.MessageBox.Show(e.Message,"Aeris",MessageBoxButton.OK,MessageBoxImage.Warning);
+            if(!args.Any(a=>a.StartsWith("--service",StringComparison.Ordinal)) && !args.Contains("--watchdog") && !args.Contains("--self-test")) System.Windows.MessageBox.Show(e.Message,"Aeris",MessageBoxButton.OK,MessageBoxImage.Warning);
             return 1;
         }
     }

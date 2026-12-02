@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.5.0 preview — 2026-12-02
+
+- Fixed the Auto layout to fit all fan modes without scrollbars at the minimum supported window size.
+- Persisted the last selected fan mode and RTX detection setting. Temporary BIOS fallback preserves the preference.
+- Added System (default), Light and Dark themes with a single-click cycling icon.
+- Renamed Configure curves to Settings.
+- Hid and disabled the monitor interface and tray dimming action.
+- Added an optional automatic Windows fan service for control before sign-in and after the interface exits, with protected IPC, shared thermal settings, independent recovery, sleep/resume handling and graceful installer upgrades/removal.
+
+
+Validation limit: the candidate service was installed as Automatic/LocalSystem and observed in session zero. Non-elevated IPC was denied. The elevated live service test was cancelled at UAC, and a complete reboot has not been tested.
+
 ## 1.4.1 — 2026-12-02
 
 - English-only interface, color picker, installer, documentation and diagnostic messages.

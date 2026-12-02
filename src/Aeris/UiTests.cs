@@ -11,7 +11,13 @@ using Forms=System.Windows.Forms;
 
 namespace Aeris;
 public static class UiTests {
+    internal static int RunHiddenStartup(MainWindow window,string output){
+        var controller=(ThermalController)typeof(MainWindow).GetField("controller",BindingFlags.NonPublic|BindingFlags.Instance)!.GetValue(window)!;
+        var checks=new[]{new{name="Tray startup does not require a loaded window",passed=!window.IsVisible},new{name="Saved Max mode is applied while the window is hidden",passed=controller.Mode==ThermalMode.Max && controller.Active && controller.AppliedBoost==100}};
+        int failed=checks.Count(c=>!c.passed);Storage.Write(System.IO.Path.GetFullPath(output),new{passed=checks.Length-failed,failed,tests=checks});return failed==0?0:1;
+    }
     [DllImport("user32.dll",EntryPoint="SendMessageW")] private static extern IntPtr SendMessage(IntPtr window,uint message,IntPtr wParam,IntPtr lParam);
+    private static System.Collections.Generic.IEnumerable<DependencyObject> Descendants(DependencyObject root){for(int i=0;i<VisualTreeHelper.GetChildrenCount(root);i++){var child=VisualTreeHelper.GetChild(root,i);yield return child;foreach(var nested in Descendants(child))yield return nested;}}
     private static int HitTest(Window window,Point screen) {
         int packed=unchecked(((int)screen.Y<<16)|((int)screen.X&65535));
         return (int)SendMessage(new System.Windows.Interop.WindowInteropHelper(window).Handle,0x84,IntPtr.Zero,new IntPtr(packed));
@@ -24,7 +30,7 @@ public static class UiTests {
         try {
             await Task.Delay(400);
             Check("Window opens with simulated readings",Field<TextBlock>("PrincipalValue").Text=="54°" && Field<TextBlock>("GpuValue").Text=="44°");
-            Check("Temperature and RPM labels inherit readable tab colors",new[]{Field<TextBlock>("PrincipalValue"),Field<TextBlock>("GpuValue"),Field<TextBlock>("Fan1Value"),Field<TextBlock>("Fan2Value")}.All(t=>((SolidColorBrush)t.Foreground).Color==Color.FromRgb(238,244,243)));
+            Check("Temperature and RPM labels inherit readable tab colors",new[]{Field<TextBlock>("PrincipalValue"),Field<TextBlock>("GpuValue"),Field<TextBlock>("Fan1Value"),Field<TextBlock>("Fan2Value")}.All(t=>((SolidColorBrush)t.Foreground).Color==((SolidColorBrush)window.FindResource("TextBrush")).Color));
             Check("System tray icon is active",Field<Forms.NotifyIcon>("tray").Visible);
             Check("Branding and temperature history render",window.Title=="Aeris" && Field<System.Windows.Shapes.Polyline>("HistoryLine").Points.Count>2);
             Check("Startup changes are disabled in demo mode",!Field<CheckBox>("StartupToggle").IsEnabled);
@@ -59,40 +65,43 @@ public static class UiTests {
             await Click("FirmwareButton");
             Check("BIOS mode restores profile and boosts",Field<DemoHardware>("hardware").Profile==160 && Field<DemoHardware>("hardware").Boosts[50]==0 && !Field<ThermalController>("controller").Active);
             Field<DemoHardware>("hardware").Profile=171;await Task.Delay(650);
-            Check("G key highlights Max without remapping F9",Field<TextBlock>("ModeDescription").Text.Contains("G/F9") && ((SolidColorBrush)Field<Button>("BoostButton").Background).Color==Color.FromRgb(133,227,187));
+            Check("G key highlights Max without remapping F9",Field<TextBlock>("ModeDescription").Text.Contains("G/F9") && ((SolidColorBrush)Field<Button>("BoostButton").Background).Color==((SolidColorBrush)window.FindResource("Mint")).Color);
             Field<DemoHardware>("hardware").Profile=160;await Task.Delay(650);
             var toggle=Field<CheckBox>("GpuToggle");toggle.IsChecked=false;toggle.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
             await Task.Delay(2300);
             Check("Pausing RTX readings updates the interface",Field<TextBlock>("GpuValue").Text=="—" && Field<TextBlock>("GpuCaption").Text.Contains("paused"));
-            Check("BIOS mode is initially highlighted",((SolidColorBrush)Field<Button>("FirmwareButton").Background).Color==Color.FromRgb(133,227,187));
+            Check("BIOS mode is initially highlighted",((SolidColorBrush)Field<Button>("FirmwareButton").Background).Color==((SolidColorBrush)window.FindResource("Mint")).Color);
             Check("Fast response defaults are available",(string)Field<ComboBox>("RiseSetting").SelectedValue=="0" && (string)Field<ComboBox>("FallSetting").SelectedValue=="2000" && (string)Field<ComboBox>("PollSetting").SelectedValue=="500");
             Field<ComboBox>("RiseSetting").SelectedValue="500";Field<ComboBox>("FallSetting").SelectedValue="5000";Field<ComboBox>("PollSetting").SelectedValue="250";
             await Task.Delay(200);
             Check("Response controls apply new timing values",Field<ResponseSettings>("response")==new ResponseSettings(500,5000,250));
-            var picker=new ColorPickerWindow(window,Color.FromRgb(133,227,187));picker.HexInput.Text="#0C22FF";
+            var picker=new ColorPickerWindow(window,((SolidColorBrush)window.FindResource("Mint")).Color);picker.HexInput.Text="#0C22FF";
             Check("English color picker synchronizes HEX and RGB",picker.SelectedColor==Color.FromRgb(12,34,255) && picker.ApplyButton.IsEnabled);
             picker.HexInput.Text="#GG0000";Check("English color picker rejects invalid HEX",!picker.ApplyButton.IsEnabled);picker.Close();
-            var tabs=Field<TabControl>("MainTabs");Check("All three tabs are available",tabs.Items.Count==3);
+            var tabs=Field<TabControl>("MainTabs");Check("Only Thermal and Keyboard tabs are exposed",tabs.Items.Count==2 && tabs.Items.Cast<TabItem>().All(t=>!((string)t.Header).Contains("Display")));
+            Check("No display controller or reset action is instantiated",window.FindName("ScreenPanel")==null && Field<Forms.NotifyIcon>("tray").ContextMenuStrip!.Items.Cast<Forms.ToolStripItem>().All(i=>!(i.Text??"").Contains("dimming")));
+            Check("Thermal settings use the concise label",(string)Field<Button>("EditCurvesButton").Content=="Settings");
+            Check("System is the default theme",Field<AppPreferences>("preferences").Theme==AppTheme.System);
+            var savedTheme=Field<AppPreferences>("preferences").Theme;
+            for(int i=0;i<3;i++){
+                await Click("ThemeButton");
+                var theme=Field<AppPreferences>("preferences").Theme;
+                Check($"Theme click {i+1} cycles immediately",theme==(AppTheme)(((int)savedTheme+i+1)%3) && Field<Button>("ThemeButton").ToolTip.ToString()!.Contains(theme.ToString()));
+                Check($"Theme click {i+1} updates readable labels",((SolidColorBrush)Field<TextBlock>("PrincipalValue").Foreground).Color==((SolidColorBrush)window.FindResource("TextBrush")).Color);
+            }
+            Check("System theme follows either Windows app preference",ThemePalette.IsLight(AppTheme.System,true) && !ThemePalette.IsLight(AppTheme.System,false) && ThemePalette.IsLight(AppTheme.Light,false) && !ThemePalette.IsLight(AppTheme.Dark,true));
+            window.Width=window.MinWidth;window.Height=window.MinHeight;window.UpdateLayout();
+            foreach(string modeButton in new[]{"CurveButton","TurboButton","BoostButton","FirmwareButton"}){
+                await Click(modeButton);window.UpdateLayout();var content=Field<Grid>("AirflowContent");var last=Field<ComboBox>("PollSetting");
+                Check($"{modeButton} fits without scrollbars at minimum size",last.TransformToAncestor(content).Transform(new Point(0,last.ActualHeight)).Y<=content.ActualHeight+1 && !Descendants(content).OfType<ScrollViewer>().Any());
+            }
+            window.Width=originalWidth;window.Height=originalHeight;
+            await Click("CurveButton");Check("Explicit fan selection updates the saved preference",Field<AppPreferences>("preferences").LastMode==ThermalMode.Auto);
+            var select=typeof(MainWindow).GetMethod("SelectMode",BindingFlags.NonPublic|BindingFlags.Instance)!;
+            await (Task)select.Invoke(window,new object[]{ThermalMode.Firmware,false})!;
+            Check("Temporary BIOS fallback preserves the selected mode",Field<AppPreferences>("preferences").LastMode==ThermalMode.Auto && Field<ThermalController>("controller").Mode==ThermalMode.Firmware);
+            await Click("FirmwareButton");Check("Explicit BIOS selection is remembered",Field<AppPreferences>("preferences").LastMode==ThermalMode.Firmware);
             tabs.SelectedIndex=1;await Task.Delay(300);
-            var screen=Field<DisplayPanel>("ScreenPanel");
-            Check("Display tab identifies the panel and supported monitors",screen.DisplayList.Items.Count==3 && screen.DisplayList.Items.Cast<DisplayEntry>().All(d=>d.Brightness.HasValue) && screen.DisplayName.Text.Contains("AUO5C9C"));
-            screen.BrightnessSlider.Value=25;await Task.Delay(100);screen.BrightnessSlider.Value=30;screen.BrightnessSlider.Value=85;await Task.Delay(280);
-            Check("Live brightness preserves the latest increase during an earlier write",screen.DisplayStatus.Text.Contains("85%") && screen.BrightnessSlider.Value==85);
-            screen.BrightnessSlider.RaiseEvent(new System.Windows.Input.MouseWheelEventArgs(System.Windows.Input.Mouse.PrimaryDevice,Environment.TickCount,120){RoutedEvent=System.Windows.UIElement.PreviewMouseWheelEvent});await Task.Delay(180);
-            Check("Mouse wheel changes brightness live",screen.BrightnessSlider.Value==86 && screen.DisplayStatus.Text.Contains("86%"));
-            screen.DisplayList.SelectedIndex=2;await Task.Delay(100);
-            Check("Acer retains hardware brightness controls",screen.ApplyDisplayButton.IsEnabled && screen.BrightnessSlider.Value==60 && screen.ReadDdcButton.IsEnabled);
-            screen.DisplayList.SelectedIndex=1;await Task.Delay(100);
-            Check("G5 uses software dimming without DDC queries",screen.BrightnessTitle.Text=="Software dimming" && !screen.ReadDdcButton.IsEnabled && screen.BrightnessSlider.Minimum==10 && screen.BrightnessSlider.Value==100);
-            screen.BrightnessSlider.Value=42;await Task.Delay(190);
-            Check("G5 visual adjustment applies live",screen.DisplayStatus.Text.Contains("Software dimming: 42%"));
-            screen.ResetSoftwareDimming();
-            Check("Resetting software dimming returns to 100 percent",screen.BrightnessSlider.Value==100 && screen.DisplayStatus.Text.Contains("reset"));
-            var overlay=new DimWindow{Opacity=SoftwareDimmer.OpacityFor(70)};var overlayHandle=new System.Windows.Interop.WindowInteropHelper(overlay).EnsureHandle();
-            long overlayStyle=DimWindow.GetStyle(overlayHandle,-20).ToInt64();
-            Check("Dimming overlay neither captures clicks nor activates",(overlayStyle&DimWindow.Passthrough)==DimWindow.Passthrough && !overlay.ShowActivated && !overlay.ShowInTaskbar && HitTest(overlay,new Point(10,10))==-1);
-            overlay.Close();
-            tabs.SelectedIndex=2;await Task.Delay(300);
             var lighting=Field<KeyboardPanel>("LightingPanel");
             Check("Keyboard tab identifies AW-ELC",lighting.KeyboardName.Text.Contains("AW-ELC") && lighting.ApplyKeyboardButton.IsEnabled);
             Check("Keyboard exposes Apply On and Off without redundant action buttons",(string)lighting.ApplyKeyboardButton.Content=="Apply" && lighting.FindName("ApplyKeyboardBrightnessButton")==null && lighting.FindName("DetectKeyboardButton")==null);

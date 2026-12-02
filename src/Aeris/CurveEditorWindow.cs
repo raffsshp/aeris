@@ -14,7 +14,7 @@ internal sealed class CurveEditorWindow : Window {
     internal Button ApplyButton {get;}
     public ThermalSettings? Result {get;private set;}
     public CurveEditorWindow(Window owner,ThermalSettings settings){
-        Owner=owner;Title="Aeris · Fan curves";Width=730;Height=620;MinWidth=650;MinHeight=600;WindowStartupLocation=WindowStartupLocation.CenterOwner;Background=new SolidColorBrush(Color.FromRgb(12,18,22));Foreground=Brushes.WhiteSmoke;FontFamily=new FontFamily("Segoe UI");Resources.MergedDictionaries.Add(owner.Resources);
+        Owner=owner;Title="Aeris · Fan curves";Width=730;Height=620;MinWidth=650;MinHeight=600;WindowStartupLocation=WindowStartupLocation.CenterOwner;Background=new SolidColorBrush(Color.FromRgb(12,18,22));Foreground=Brushes.WhiteSmoke;FontFamily=new FontFamily("Segoe UI");Resources.MergedDictionaries.Add(owner.Resources);ThemePalette.BindWindow(this);
         var body=new StackPanel{Margin=new Thickness(26)};Content=body;
         body.Children.Add(new TextBlock{Text="Fan curves",FontSize=24,FontWeight=FontWeights.SemiBold});
         body.Children.Add(new TextBlock{Text="The highest selected temperature controls both fans. Demand (%) is firmware boost, not RPM.",TextWrapping=TextWrapping.Wrap,Foreground=Muted,Margin=new Thickness(0,8,0,18)});
@@ -30,8 +30,8 @@ internal sealed class CurveEditorWindow : Window {
         var cancel=new Button{Content="Cancel",Margin=new Thickness(0,0,10,0)};cancel.Click+=(_,_)=>Close();buttons.Children.Add(cancel);
         var apply=ApplyButton=new Button{Content="Apply curves",Background=new SolidColorBrush(Color.FromRgb(133,227,187)),Foreground=new SolidColorBrush(Color.FromRgb(13,32,25))};apply.Click+=(_,_)=>{try{Result=ReadSettings();DialogResult=true;}catch(Exception e){error.Text=e.Message;}};buttons.Children.Add(apply);
     }
-    private static Brush Muted=>new SolidColorBrush(Color.FromRgb(134,151,150));
-    private static void StyleInput(TextBox box){box.Background=new SolidColorBrush(Color.FromRgb(35,50,56));box.Foreground=Brushes.WhiteSmoke;box.CaretBrush=Brushes.White;box.BorderThickness=new Thickness(0);box.Padding=new Thickness(8,5,8,5);box.FontSize=14;}
+    private static Brush Muted=>ThemePalette.Get(System.Windows.Application.Current.MainWindow,"Muted");
+    private static void StyleInput(TextBox box){ThemePalette.Bind(box,Control.BackgroundProperty,"InputBrush");ThemePalette.Bind(box,Control.ForegroundProperty,"TextBrush");ThemePalette.Bind(box,TextBox.CaretBrushProperty,"TextBrush");box.BorderThickness=new Thickness(0);box.Padding=new Thickness(8,5,8,5);box.FontSize=14;}
     private static FrameworkElement Setting(string label,TextBox box,int value){var panel=new StackPanel{Margin=new Thickness(0,0,10,0)};panel.Children.Add(new TextBlock{Text=label,Foreground=Muted,FontSize=10,Margin=new Thickness(0,0,0,7)});StyleInput(box);box.Text=value.ToString();panel.Children.Add(box);return panel;}
     private static StackPanel MakeCurve(string label,CurveDefinition curve,List<(TextBox Temperature,TextBox Demand)> rows){
         var panel=new StackPanel();panel.Children.Add(new TextBlock{Text=label,FontSize=17,Margin=new Thickness(0,0,0,10)});

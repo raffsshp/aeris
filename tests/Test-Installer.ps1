@@ -24,7 +24,7 @@ $originalShortcut=Get-ShortcutFingerprint
 function Run-PackageProcess([string]$File,[string[]]$Arguments,[bool]$Shell=$true){
     $start=[Diagnostics.ProcessStartInfo]::new($File)
     $start.UseShellExecute=$Shell
-    if($Shell){$start.Verb='runas';$start.WindowStyle=[Diagnostics.ProcessWindowStyle]::Hidden}else{$start.CreateNoWindow=$true}
+    if($Shell){$start.WindowStyle=[Diagnostics.ProcessWindowStyle]::Hidden}else{$start.CreateNoWindow=$true}
     foreach($argument in $Arguments){$start.ArgumentList.Add($argument)}
     $process=[Diagnostics.Process]::Start($start)
     try{if(-not $process.WaitForExit(60000)){throw 'Installer verification process timed out.'};if($process.ExitCode -ne 0){throw "Installer verification failed with exit code $($process.ExitCode)."}}

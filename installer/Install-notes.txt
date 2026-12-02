@@ -1,24 +1,30 @@
 AERIS
 Your system. Cooler.
 
-Aeris 1.4.1 is a personal Windows 11 x64 utility for the Dell G15 5525.
+Aeris 1.5.0 preview is a personal Windows 11 x64 utility for the Dell G15 5525.
 The installer includes the .NET runtime; no separate runtime installation is required.
 
 FAN CONTROL
-Off / BIOS returns cooling to the captured firmware profile. Auto uses a balanced custom curve. Turbo uses an aggressive curve with a configurable Game Shift threshold. Max maintains native Game Shift maximum cooling. Edit the points in Configure curves.
+Off / BIOS returns cooling to the captured firmware profile. Auto uses a balanced custom curve. Turbo uses an aggressive curve with a configurable Game Shift threshold. Max maintains native Game Shift maximum cooling. Edit the points in Settings.
 
-Aeris starts in Off / BIOS. Closing the window keeps it in the system tray. Exit restores the previous thermal profile when Aeris owns fan control. Independent recovery also handles an unresponsive or terminated parent process. Avoid running another active fan controller at the same time.
+Aeris remembers the last selected fan mode. The fresh-install default is Off / BIOS. Closing the window keeps it in the system tray. With the service installed, exiting the interface leaves fan control running. Off / BIOS stops custom control. Without the service, exit restores the previous thermal profile. Independent recovery also handles an unresponsive or terminated parent process. Avoid running another active fan controller at the same time.
+
+APPEARANCE
+The theme icon cycles System, Light and Dark with one click. System is the default and follows Windows.
 
 DISPLAYS
-The built-in panel uses Windows brightness control. Compatible external displays use DDC/CI. Odyssey G5 uses software dimming because hardware brightness commands can restart that monitor. The effect changes the image, not the physical backlight, and is removed when Aeris exits.
+Monitor controls are hidden and inactive in this version. No automatic monitor discovery or brightness commands are performed.
 
 KEYBOARD
 Apply confirms color, brightness and idle timeout together. On and Off preserve the applied settings. The firmware may require keyboard or touchpad activity before lighting responds. BIOS AC/battery backlight timers can turn the light off before the Aeris timeout.
 
 STARTUP AND PERMISSIONS
-Install from your own administrator account. The optional startup task runs in your interactive session with the permissions required to access the thermal interface. Keep AWCC available until lighting and shortcuts have been checked for your configuration.
+Install from your own administrator account. The optional fan service starts automatically as Windows loads, before sign-in, and waits for the Dell thermal interface. The service cannot control fans before Windows and the hardware interface load. Select Auto, Turbo or Max in the interface to save the desired boot mode. The service keeps cooling active independently of the tray. The optional startup task runs in your interactive session with the permissions required to access the thermal interface. Keep AWCC available until lighting and shortcuts have been checked for your configuration.
 
 VALIDATION
 Native Game Shift, fan RPM and profile restoration were tested on a Dell G15 5525 with BIOS 1.28.0 and RTX 3060 Laptop GPU. Other hardware is not supported by this release. Percentage is firmware demand, not an exact RPM percentage. Motor acceleration takes time even when the maximum command is sent immediately.
 
 The application and installer do not have an Authenticode publisher signature. Git commit signatures are separate from Windows code signing. No custom BIOS or kernel driver is installed. Aeris does not send telemetry over the network.
+
+PREVIEW VALIDATION
+The candidate service was installed as Automatic/LocalSystem and observed running in session zero. The elevated live hardware/IPC test was cancelled at UAC and has not completed. A full power-on before sign-in still requires a manual reboot check. The interface and simulated controller tests passed.

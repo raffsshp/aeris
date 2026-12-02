@@ -1,5 +1,5 @@
 #ifndef AppVersion
-#define AppVersion "1.4.1"
+#define AppVersion "1.5.0"
 #endif
 [Setup]
 #ifdef InstallerVerification
@@ -28,7 +28,11 @@ UninstallDisplayIcon={app}\Aeris.exe
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.22000
+#ifdef InstallerVerification
+PrivilegesRequired=lowest
+#else
 PrivilegesRequired=admin
+#endif
 WizardStyle=modern dark includetitlebar hidebevels
 WizardBackColor=#0C1216
 WizardSizePercent=110
@@ -46,6 +50,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "startup"; Description: "Start Aeris in the system tray when signing in to Windows"; Flags: checkedonce
+Name: "bootcontrol"; Description: "Start fan control before sign-in (Windows service)"; Flags: checkedonce
 Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
 
 [Files]
@@ -59,6 +64,7 @@ Name: "{autodesktop}\Aeris"; Filename: "{app}\Aeris.exe"; Parameters: "--replace
 
 [Run]
 #ifndef InstallerVerification
+
 Filename: "{app}\Aeris.exe"; Parameters: "--startup-enable"; Tasks: startup; Flags: runhidden waituntilterminated
 Filename: "{app}\Aeris.exe"; Parameters: "--startup-disable"; Check: not WizardIsTaskSelected('startup'); Flags: runhidden waituntilterminated
 #endif
@@ -68,6 +74,7 @@ Filename: "{app}\Aeris.exe"; Parameters: "--replace-running"; Description: "Laun
 [UninstallRun]
 Filename: "{app}\Aeris.exe"; Parameters: "--startup-disable"; Flags: runhidden waituntilterminated; RunOnceId: "DisableStartup"
 Filename: "{app}\Aeris.exe"; Parameters: "--quit-wait"; Flags: runhidden waituntilterminated; RunOnceId: "StopAeris"
+Filename: "{app}\Aeris.exe"; Parameters: "--service-remove"; Flags: runhidden waituntilterminated; RunOnceId: "RemoveService"
 #endif
 
 [Code]
@@ -76,6 +83,13 @@ var ResultCode: Integer;
 begin
   Result := '';
 #ifndef InstallerVerification
+  if RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\AerisThermal') then begin
+    if not Exec(ExpandConstant('{app}\Aeris.exe'), '--service-stop', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+      Result := 'Could not stop the Aeris fan service. Restart Windows and try again.'
+    else if ResultCode <> 0 then
+      Result := 'The fan service is still stopping. Wait and try again.';
+    if Result <> '' then Exit;
+  end;
   if FileExists(ExpandConstant('{app}\Aeris.exe')) then begin
     if not Exec(ExpandConstant('{app}\Aeris.exe'), '--quit-wait', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
       Result := 'Could not close Aeris. Exit from its system tray icon and try again.'
@@ -84,3 +98,18 @@ begin
   end;
 #endif
 end;
+
+#ifndef InstallerVerification
+procedure CurStepChanged(CurStep: TSetupStep);
+var ResultCode: Integer; ServiceArguments: String;
+begin
+  if CurStep = ssPostInstall then begin
+    if WizardIsTaskSelected('bootcontrol') then ServiceArguments := '--service-install'
+    else ServiceArguments := '--service-remove';
+    if not Exec(ExpandConstant('{app}\Aeris.exe'), ServiceArguments, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+      RaiseException('Could not configure the Aeris fan service.')
+    else if ResultCode <> 0 then
+      RaiseException('Fan service configuration failed. See the Aeris log and run setup again.');
+  end;
+end;
+#endif

@@ -25,15 +25,27 @@ public partial class MainWindow : Window {
     private readonly EventWaitHandle quitSignal;
     private readonly List<double?> history=new();
     private readonly bool demo;
-    private bool quitting,initialized;
+    private bool quitting,initialized,startupModePending=true;
     private DateTimeOffset lastPoll=DateTimeOffset.MinValue;
     private Snapshot? latest;
     private ResponseSettings response=new();
     private ThermalSettings curves=ThermalSettings.Default;
-    public MainWindow(bool demo,EventWaitHandle signal,EventWaitHandle quitSignal) {
+    private AppPreferences preferences;
+    private readonly bool serviceManaged;
+    private ServiceState? serviceState;
+    private Mutex? thermalOwner;
+    private ThermalMode CurrentMode=>serviceManaged?serviceState?.Mode??ThermalMode.Firmware:controller.Mode;
+    private bool ControlActive=>serviceManaged?serviceState?.Active==true:controller.Active;
+    private bool NativeMaximum=>serviceManaged?serviceState?.NativeMaximum==true:controller.NativeMaximum;
+    private int? CurrentBoost=>serviceManaged?serviceState?.AppliedBoost:controller.AppliedBoost;
+    public MainWindow(bool demo,EventWaitHandle signal,EventWaitHandle quitSignal,AppPreferences? initialPreferences=null) {
         this.demo=demo;showSignal=signal;this.quitSignal=quitSignal;
         InitializeComponent();
-        ScreenPanel.Demo=demo;LightingPanel.Demo=demo;
+        preferences=initialPreferences??(demo?new():AppPreferences.Load());
+        serviceManaged=!demo && ThermalService.Installed;
+        if(!demo && !serviceManaged)thermalOwner=ThermalOwnership.Acquire();
+        ApplyTheme();GpuToggle.IsChecked=preferences.DetectRtx;
+        LightingPanel.Demo=demo;
         Dispatcher.BeginInvoke(new Action(async()=>await LightingPanel.InitializeAsync()));
         hardware=demo?new DemoHardware():new WmiHardware();recovery=new(demo);
         controller=new(hardware,recovery.Arm,recovery.Pulse);
@@ -50,8 +62,7 @@ public partial class MainWindow : Window {
         menu.Items.Add("Turbo · performance",null,async(_,_)=>await SelectMode(ThermalMode.Turbo));
         menu.Items.Add("Max · 100%",null,async(_,_)=>await SelectMode(ThermalMode.Boost));
         menu.Items.Add(new Forms.ToolStripSeparator());
-        menu.Items.Add("Reset software dimming",null,(_,_)=>Dispatcher.Invoke(ScreenPanel.ResetSoftwareDimming));
-        menu.Items.Add("Exit and restore profile",null,async(_,_)=>await ExitAsync());
+        menu.Items.Add(serviceManaged?"Exit interface (fans continue)":"Exit and restore profile",null,async(_,_)=>await ExitAsync());
         tray.ContextMenuStrip=menu;tray.DoubleClick+=(_,_)=>Dispatcher.Invoke(ShowWindow);
         StartupToggle.IsChecked=!demo && Startup.Enabled;StartupToggle.IsEnabled=!demo;
         initialized=true;
@@ -67,17 +78,29 @@ public partial class MainWindow : Window {
         Microsoft.Win32.SystemEvents.PowerModeChanged+=OnPowerMode;
         Closing+=OnClosing;
         StateChanged+=(_,_)=>MaximizeButton.Content=WindowState==WindowState.Maximized?"❐":"□";
+        Microsoft.Win32.SystemEvents.UserPreferenceChanged+=OnUserPreference;
         Loaded+=async(_,_)=>await Poll();
         RefreshMode();
     }
     private async Task Poll() {
-        if(quitting)return;await io.WaitAsync();if(quitting){io.Release();return;}
+        if(quitting || !await io.WaitAsync(0))return;if(quitting){io.Release();return;}
         lastPoll=DateTimeOffset.Now;
         bool gpu=GpuToggle.IsChecked==true;
         try {
+            if(serviceManaged){
+                serviceState=await Task.Run(()=>ServiceClient.Send());
+                if(quitting)return;
+                var config=serviceState.Configuration;
+                response=config.Response;curves=config.Curves;
+                initialized=false;GpuToggle.IsChecked=config.DetectRtx;RiseSetting.SelectedValue=response.RiseDelayMs.ToString();FallSetting.SelectedValue=response.FallDelayMs.ToString();PollSetting.SelectedValue=response.PollIntervalMs.ToString();initialized=true;
+                if(serviceState.Sample is not null){latest=serviceState.Sample;Render(latest,config.DetectRtx);}else Unavailable(serviceState.Error??"Waiting for the boot fan service");
+                if(serviceState.Error is not null)StatusText.Text=serviceState.Error;
+                RefreshMode();return;
+            }
             var sample=await Task.Run(()=>{
                 if(recovery.WasRestored || (controller.Mode==ThermalMode.Firmware && controller.Active))controller.Emergency();
                 var value=hardware.Read(gpu);
+                if(startupModePending){controller.Select(preferences.LastMode);startupModePending=false;}
                 controller.Tick(value,gpu);
                 return value;
             });
@@ -98,7 +121,7 @@ public partial class MainWindow : Window {
         Fan1Value.Text=one is null?"— RPM":$"{one.Rpm:N0} RPM";Fan2Value.Text=two is null?"— RPM":$"{two.Rpm:N0} RPM";
         Fan1Bar.Value=one?.Rpm??0;Fan2Bar.Value=two?.Rpm??0;
         Fan1Bar.Maximum=one?.MaxRpm is >0?one.MaxRpm:5000;Fan2Bar.Maximum=two?.MaxRpm is >0?two.MaxRpm:5000;
-        ProfileText.Text=controller.Active?$"{(controller.NativeMaximum?"Game Shift":"Demand")} {controller.AppliedBoost}%":$"Profile {value.Profile}";
+        ProfileText.Text=ControlActive?$"{(NativeMaximum?"Game Shift":"Demand")} {CurrentBoost}%":$"Profile {value.Profile}";
         double? hottest=null;
         if(value.Principal.Valid(now))hottest=value.Principal.Value;
         if(gpu && value.Gpu.Valid(now))hottest=Math.Max(hottest??0,value.Gpu.Value!.Value);
@@ -108,35 +131,38 @@ public partial class MainWindow : Window {
         for(int i=0;i<history.Count;i++)if(history[i].HasValue)points.Add(new Point(width*i/59,Math.Clamp(80-(history[i]!.Value-25)*80/75,0,80)));
         HistoryLine.Points=points;
         StatusText.Text=demo?"PREVIEW · simulated data":$"Updated at {now:HH:mm:ss} · interval {response.PollIntervalMs} ms";
-        NoticeText.Text=value.Notice??"Aeris 1.4.1 · thermal, displays and lighting";
-        ConnectionText.Text=demo?"Demo":"System connected";ConnectionDot.Fill=new SolidColorBrush(Color.FromRgb(133,227,187));
+        NoticeText.Text=value.Notice??"Aeris 1.5.0 · thermal and lighting";
+        ConnectionText.Text=demo?"Demo":serviceManaged?"Boot service connected":"System connected";ConnectionDot.Fill=new SolidColorBrush(Color.FromRgb(133,227,187));
         tray.Text=$"Aeris · {(hottest.HasValue?$"{hottest:0} °C":"no reading")} · {ModeName()}";
     }
     private void Unavailable(string reason) {
         PrincipalValue.Text="—";GpuValue.Text="—";Fan1Value.Text="— RPM";Fan2Value.Text="— RPM";HottestValue.Text="—";
         Fan1Bar.Value=Fan2Bar.Value=0;
-        StatusText.Text=reason;StatusText.ToolTip=reason;ConnectionText.Text="Verificar sensores";ConnectionDot.Fill=Brushes.Goldenrod;
+        StatusText.Text=reason;StatusText.ToolTip=reason;ConnectionText.Text="Check sensors";ConnectionDot.Fill=Brushes.Goldenrod;
     }
-    private string ModeName()=>!controller.Active && latest?.Profile==171?"Max · G key":controller.Mode switch{ThermalMode.Max=>"Max",ThermalMode.Auto=>"Auto",ThermalMode.Turbo=>"Turbo",_=>latest?.Profile==171?"Max · G key":"Off · BIOS"};
+    private string ModeName()=>!ControlActive && latest?.Profile==171?"Max · G key":CurrentMode switch{ThermalMode.Max=>"Max",ThermalMode.Auto=>"Auto",ThermalMode.Turbo=>"Turbo",_=>latest?.Profile==171?"Max · G key":"Off · BIOS"};
     private void RefreshMode(){
-        bool externalG=!controller.Active && latest?.Profile==171;
+        bool externalG=!ControlActive && latest?.Profile==171;
         foreach(var pair in new[]{(FirmwareButton,ThermalMode.Firmware),(CurveButton,ThermalMode.Auto),(TurboButton,ThermalMode.Turbo),(BoostButton,ThermalMode.Max)}){
-            bool selected=pair.Item2==(externalG?ThermalMode.Max:controller.Mode);
-            pair.Item1.Background=new SolidColorBrush(selected?Color.FromRgb(133,227,187):Color.FromRgb(27,39,44));pair.Item1.Foreground=selected?new SolidColorBrush(Color.FromRgb(13,32,25)):Brushes.WhiteSmoke;
+            bool selected=pair.Item2==(externalG?ThermalMode.Max:CurrentMode);
+            pair.Item1.Background=ThemePalette.Get(this,selected?"Mint":"ButtonBrush");pair.Item1.Foreground=ThemePalette.Get(this,selected?"SelectedTextBrush":"TextBrush");
         }
         CurveSummary.Text=$"Auto: 100% at {curves.Auto.Points[^1].Temperature} °C · Turbo: 100% at {curves.TurboMaximumAt} °C";
-        ModeDescription.Text=controller.Mode==ThermalMode.Firmware && controller.Active?"Restore pending. The original profile has not been confirmed yet.":externalG?"Game Shift is active through G/F9. The firmware controls maximum cooling.":controller.Mode switch{
+        ModeDescription.Text=CurrentMode==ThermalMode.Firmware && ControlActive?"Restore pending. The original profile has not been confirmed yet.":externalG?"Game Shift is active through G/F9. The firmware controls maximum cooling.":CurrentMode switch{
             ThermalMode.Auto=>$"Balanced curve based on the highest temperature. Below {curves.FirmwareBelow} °C, BIOS control resumes after the ramp-down delay.",
             ThermalMode.Turbo=>$"Performance curve. Maximum at {curves.TurboMaximumAt} °C; releases at {curves.TurboMaximumAt-curves.TurboHysteresis} °C after the ramp-down delay.",
-            ThermalMode.Max=>controller.NativeMaximum?"Game Shift maintains maximum cooling continuously through the G/F9 control path.":"Continuous maximum demand for both fans. Physical acceleration depends on the firmware.",
+            ThermalMode.Max=>NativeMaximum?"Game Shift maintains maximum cooling continuously through the G/F9 control path.":"Continuous maximum demand for both fans. Physical acceleration depends on the firmware.",
             _=>"Aeris fan control is off. The BIOS manages cooling; the fans remain available."
         };
     }
-    private async Task SelectMode(ThermalMode mode) {
+    private async Task SelectMode(ThermalMode mode,bool remember=true) {
         if(quitting || !await io.WaitAsync(0))return;
         try {
             bool gpu=GpuToggle.IsChecked==true;
-            await Task.Run(()=>{controller.Select(mode);if(mode!=ThermalMode.Firmware){var sample=mode==ThermalMode.Max && latest is not null && DateTimeOffset.Now-latest.At<TimeSpan.FromSeconds(1)?latest:hardware.Read(mode==ThermalMode.Max?false:gpu);controller.Tick(sample,gpu);}});
+            if(serviceManaged)serviceState=await Task.Run(()=>ServiceClient.Send(new(mode,gpu,response,curves)));
+            else await Task.Run(()=>{controller.Select(mode);if(mode!=ThermalMode.Firmware){var sample=mode==ThermalMode.Max && latest is not null && DateTimeOffset.Now-latest.At<TimeSpan.FromSeconds(1)?latest:hardware.Read(mode==ThermalMode.Max?false:gpu);controller.Tick(sample,gpu);}});
+            startupModePending=false;
+            if(remember){preferences=preferences with{LastMode=mode};SavePreferences();}
             Storage.Log($"Requested mode: {mode}");RefreshMode();lastPoll=DateTimeOffset.MinValue;
         } catch(Exception e){Storage.Log(e.ToString());try{await Task.Run(()=>controller.Emergency());}catch(Exception restore){Storage.Log(restore.ToString());}StatusText.Text=e.Message;System.Windows.MessageBox.Show(this,e.Message,"Aeris",MessageBoxButton.OK,MessageBoxImage.Information);RefreshMode();}
         finally{io.Release();}
@@ -146,34 +172,39 @@ public partial class MainWindow : Window {
     private async void TurboClick(object sender,RoutedEventArgs e)=>await SelectMode(ThermalMode.Turbo);
     private async void EditCurvesClick(object sender,RoutedEventArgs e){
         var editor=new CurveEditorWindow(this,curves);if(editor.ShowDialog()!=true || editor.Result is null)return;
-        await io.WaitAsync();try{if(quitting)return;var value=editor.Result.Validated();if(!demo)value.Save();controller.ConfigureCurves(value);curves=value;RefreshMode();lastPoll=DateTimeOffset.MinValue;}catch(Exception error){StatusText.Text=error.Message;Storage.Log(error.ToString());}finally{io.Release();}
+        await io.WaitAsync();try{if(quitting)return;var value=editor.Result.Validated();if(!demo)value.Save();if(serviceManaged)serviceState=await Task.Run(()=>ServiceClient.Send(new(serviceState?.Configuration.Mode??preferences.LastMode,GpuToggle.IsChecked==true,response,value)));else controller.ConfigureCurves(value);curves=value;RefreshMode();lastPoll=DateTimeOffset.MinValue;}catch(Exception error){StatusText.Text=error.Message;Storage.Log(error.ToString());}finally{io.Release();}
     }
     private async void BoostClick(object sender,RoutedEventArgs e)=>await SelectMode(ThermalMode.Boost);
-    private void GpuChanged(object sender,RoutedEventArgs e){if(initialized)lastPoll=DateTimeOffset.MinValue;}
+    private async void GpuChanged(object sender,RoutedEventArgs e){if(!initialized)return;preferences=preferences with{DetectRtx=GpuToggle.IsChecked==true};SavePreferences();await UpdateServiceSettings();lastPoll=DateTimeOffset.MinValue;}
     private async void ResponseChanged(object sender,System.Windows.Controls.SelectionChangedEventArgs e) {
         if(!initialized)return;
         var value=new ResponseSettings(int.Parse((string)RiseSetting.SelectedValue),int.Parse((string)FallSetting.SelectedValue),int.Parse((string)PollSetting.SelectedValue)).Checked();
         await io.WaitAsync();
-        try{if(quitting)return;controller.Configure(value);response=value;if(!demo)value.Save();lastPoll=DateTimeOffset.MinValue;}
+        try{if(quitting)return;response=value;if(serviceManaged)serviceState=await Task.Run(()=>ServiceClient.Send(new(serviceState?.Configuration.Mode??preferences.LastMode,GpuToggle.IsChecked==true,response,curves)));else controller.Configure(value);if(!demo)value.Save();lastPoll=DateTimeOffset.MinValue;}
         catch(Exception error){Storage.Log(error.ToString());StatusText.Text="Could not save settings: "+error.Message;}
         finally{io.Release();}
     }
+    private void SavePreferences(){if(!demo)try{preferences.Save();}catch(Exception error){Storage.Log(error.ToString());StatusText.Text="Could not save preferences: "+error.Message;}}
+    private void ApplyTheme(){ThemePalette.Apply(this,preferences.Theme);ThemeButton.Content=preferences.Theme switch{AppTheme.Light=>"\uE706",AppTheme.Dark=>"\uE708",_=>"\uE7F4"};ThemeButton.ToolTip=$"Theme: {preferences.Theme} · click to switch";System.Windows.Automation.AutomationProperties.SetName(ThemeButton,$"Theme: {preferences.Theme}");if(initialized)RefreshMode();}
+    private void ThemeClick(object sender,RoutedEventArgs e){preferences=preferences with{Theme=(AppTheme)(((int)preferences.Theme+1)%3)};ApplyTheme();SavePreferences();}
+    private void OnUserPreference(object sender,Microsoft.Win32.UserPreferenceChangedEventArgs e){if(preferences.Theme==AppTheme.System)Dispatcher.BeginInvoke(new Action(ApplyTheme));}
+    private async Task UpdateServiceSettings(){if(!serviceManaged)return;await io.WaitAsync();try{serviceState=await Task.Run(()=>ServiceClient.Send(new(serviceState?.Configuration.Mode??preferences.LastMode,preferences.DetectRtx,response,curves)));}catch(Exception error){StatusText.Text=error.Message;Storage.Log(error.ToString());}finally{io.Release();}}
     private void StartupChanged(object sender,RoutedEventArgs e){if(!initialized)return;try{Startup.Set(StartupToggle.IsChecked==true);}catch(Exception error){StartupToggle.IsChecked=Startup.Enabled;System.Windows.MessageBox.Show(this,error.Message,"Aeris startup");}}
     private void MaximizeClick(object sender,RoutedEventArgs e)=>WindowState=WindowState==WindowState.Maximized?WindowState.Normal:WindowState.Maximized;
     private void HideClick(object sender,RoutedEventArgs e)=>Hide();
     private void MinimizeClick(object sender,RoutedEventArgs e)=>WindowState=WindowState.Minimized;
     private void ShowWindow(){Show();WindowState=WindowState.Normal;Activate();}
     private void OnClosing(object? sender,CancelEventArgs e){if(!quitting){e.Cancel=true;Hide();}}
-    private async void OnPowerMode(object sender,Microsoft.Win32.PowerModeChangedEventArgs e){if(e.Mode==Microsoft.Win32.PowerModes.Suspend)await Dispatcher.InvokeAsync(async()=>await SelectMode(ThermalMode.Firmware));}
+    private async void OnPowerMode(object sender,Microsoft.Win32.PowerModeChangedEventArgs e){if(serviceManaged)return;if(e.Mode==Microsoft.Win32.PowerModes.Suspend)await Dispatcher.InvokeAsync(async()=>await SelectMode(ThermalMode.Firmware,false));else if(e.Mode==Microsoft.Win32.PowerModes.Resume)await Dispatcher.InvokeAsync(async()=>await SelectMode(preferences.LastMode,false));}
     private async void ExitClick(object sender,RoutedEventArgs e)=>await ExitAsync();
     public async void Exit()=>await ExitAsync();
     private async Task ExitAsync() {
-        if(quitting)return;quitting=true;timer.Stop();ScreenPanel.StopTimers();LightingPanel.StopTimers();
+        if(quitting)return;quitting=true;timer.Stop();LightingPanel.StopTimers();
         try {
             if(!await io.WaitAsync(5000)){Storage.Log("Collector blocked during shutdown; independent recovery remains armed.");}
             else{try{await Task.Run(()=>controller.Emergency());hardware.Dispose();}finally{io.Release();}}
         }catch(Exception e){Storage.Log(e.ToString());}
-        finally{Microsoft.Win32.SystemEvents.PowerModeChanged-=OnPowerMode;tray.Visible=false;tray.Dispose();System.Windows.Application.Current.Shutdown();}
+        finally{Microsoft.Win32.SystemEvents.PowerModeChanged-=OnPowerMode;Microsoft.Win32.SystemEvents.UserPreferenceChanged-=OnUserPreference;if(thermalOwner is not null){thermalOwner.ReleaseMutex();thermalOwner.Dispose();thermalOwner=null;}tray.Visible=false;tray.Dispose();System.Windows.Application.Current.Shutdown();}
     }
     public void SavePreview(string path,Window? target=null) {
         var root=target??this;root.UpdateLayout();var bitmap=new RenderTargetBitmap((int)root.ActualWidth,(int)root.ActualHeight,96,96,PixelFormats.Pbgra32);bitmap.Render(root);

@@ -16,10 +16,10 @@ From the repository root:
 
 The script reads the project version, regenerates branding, publishes a self-contained win-x64 application, copies runtime license notices, runs application tests, compiles the English installer and writes checksums.
 
-Outputs for 1.4.1:
+Outputs for 1.5.0:
 
-- `dist/Aeris-1.4.1/`: self-contained application.
-- `dist/Aeris-Setup-1.4.1-x64.exe`: installer.
+- `dist/Aeris-1.5.0/`: self-contained application.
+- `dist/Aeris-Setup-1.5.0-x64.exe`: installer.
 - `dist/SHA256SUMS.txt`: installer checksum.
 
 Use `-SkipTests` only when packaging an already-validated build. Interactive UI tests require an available Windows desktop.
@@ -27,7 +27,7 @@ Use `-SkipTests` only when packaging an already-validated build. Interactive UI 
 Application-only build:
 
 ```powershell
-dotnet publish src/Aeris/Aeris.csproj -c Release -r win-x64 --self-contained true -o dist/Aeris-1.4.1
+dotnet publish src/Aeris/Aeris.csproj -c Release -r win-x64 --self-contained true -o dist/Aeris-1.5.0
 ```
 
 `./scripts/Start-Aeris.ps1` launches the current release and gracefully replaces an older instance.
@@ -35,7 +35,7 @@ dotnet publish src/Aeris/Aeris.csproj -c Release -r win-x64 --self-contained tru
 ## Application tests
 
 ```powershell
-./tests/Test-Aeris.ps1 -ExecutablePath ./dist/Aeris-1.4.1/Aeris.exe
+./tests/Test-Aeris.ps1 -ExecutablePath ./dist/Aeris-1.5.0/Aeris.exe
 ```
 
 This runs domain tests, WPF UI tests, independent recovery and tray/single-instance/shutdown checks using simulated hardware and a separate demo instance namespace. It does not change live cooling or lighting.
@@ -43,7 +43,7 @@ This runs domain tests, WPF UI tests, independent recovery and tray/single-insta
 Core tests on a Windows build agent:
 
 ```powershell
-$process = Start-Process ./dist/Aeris-1.4.1/Aeris.exe -ArgumentList '--self-test diagnostics/core.json' -Wait -PassThru
+$process = Start-Process ./dist/Aeris-1.5.0/Aeris.exe -ArgumentList '--self-test diagnostics/core.json' -Wait -PassThru
 if ($process.ExitCode -ne 0) { throw 'Core tests failed.' }
 ```
 
@@ -81,4 +81,16 @@ Reports go to the ignored `diagnostics/` directory. Explicit display software-di
 ./tests/Test-Installer.ps1 -CompilerPath 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
 ```
 
-This compiles an isolated verification variant from the same installer source and payload. It uses a separate application ID and test directory, skips production shortcuts/startup actions, checks all installed file hashes, runs the installed core tests and uninstalls the fixture. The existing Start menu shortcut is fingerprinted before and after. Windows elevation may be requested for setup and uninstall.
+This compiles an isolated verification variant from the same installer source and payload. It uses a separate application ID and test directory, skips production shortcuts/startup actions, checks all installed file hashes, runs the installed core tests and uninstalls the fixture. The existing Start menu shortcut is fingerprinted before and after. The fixture runs without elevation in its own workspace folder. Production setup still requires administrator access.
+
+## Windows service validation
+
+The installer registers `AerisThermal` as an automatic LocalSystem service depending on `Winmgmt`. The optional tray task remains a separate sign-in action. Service IPC and `%PROGRAMDATA%\Aeris` thermal settings are restricted to SYSTEM and administrators. The service accepts only typed read/configure requests; no shell commands or user paths are accepted over IPC.
+
+From an elevated shell, with the installed service running and the main interface closed:
+
+```powershell
+& 'C:\Program Files\Aeris\Aeris.exe' --service-integration-test "$PWD\diagnostics\service-integration.json"
+```
+
+This opt-in hardware test temporarily selects Max, restarts the service to check persistence, opens/closes the tray interface to check ownership and restores the original shared preference in a finally block. It changes live cooling. Stop conflicting fan controllers first. A service restart checks session-zero operation, not the complete power-on sequence; verify pre-sign-in behavior after a manual reboot.

@@ -54,3 +54,11 @@ The G5 alternative is an image-only overlay restricted to the identified display
 - [ddcutil G5 restart report](https://github.com/rockowitz/ddcutil/issues/466)
 
 Local reports and third-party investigation downloads are excluded from the repository and installer.
+
+## 1.5.0 service and interface changes
+
+Fan mode, theme and RTX preference are persisted. Temporary thermal fallback does not overwrite the user's desired mode. The UI no longer instantiates a display panel; display discovery, brightness writes and software overlays are inactive in normal application use.
+
+AerisThermal is an optional automatic LocalSystem Windows service depending on Winmgmt. It owns a global thermal mutex, shared validated configuration, protected local IPC, the existing thermal controller and independent recovery. It waits for hardware readiness, latches BIOS fallback after a runtime control failure, and restores on service stop, shutdown and suspend. Resume reapplies the saved mode. The elevated interface becomes a client when the service is installed and does not silently take direct hardware ownership if the service is offline.
+
+A candidate was installed successfully as Automatic/LocalSystem and observed running in session zero. A non-elevated IPC connection was denied as expected. The elevated live hardware/IPC/restart test was cancelled at the UAC prompt and was not completed. A full boot before sign-in has not been tested; verify it after a manual restart. Simulated controller, persistence, sleep/resume, theme and layout tests are separate from that remaining hardware validation.

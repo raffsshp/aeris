@@ -19,6 +19,7 @@ function Run-AerisTest($Mode,$ReportName) {
 }
 Run-AerisTest '--self-test' 'aeris-core-tests.json'
 Run-AerisTest '--ui-self-test' 'aeris-ui-tests.json'
+Run-AerisTest '--startup-self-test' 'aeris-startup-tests.json'
 $recoveryDirectory=Join-Path $env:LOCALAPPDATA 'Aeris'
 $null=New-Item -ItemType Directory -Path $recoveryDirectory -Force
 $journalPath=Join-Path $recoveryDirectory ('recovery-test-'+[guid]::NewGuid().ToString('N')+'.json')

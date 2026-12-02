@@ -12,6 +12,61 @@ public static class SelfTests {
         void Assert(bool condition,string detail="Assertion failed"){if(!condition)throw new Exception(detail);}
         void Test(string name,Action action){try{action();results.Add(new{name,passed=true,error=(string?)null});}catch(Exception e){failed++;results.Add(new{name,passed=false,error=e.Message});}}
         void Reject(Action action){bool rejected=false;try{action();}catch{rejected=true;}Assert(rejected,"The invalid operation was accepted");}
+        Test("Preferences survive a restart for every fan and theme mode",()=>{
+            var path=Path.Combine(Path.GetTempPath(),"aeris-preferences-"+Guid.NewGuid().ToString("N"),"preferences.json");
+            try{foreach(var mode in new[]{ThermalMode.Firmware,ThermalMode.Auto,ThermalMode.Turbo,ThermalMode.Max})foreach(var theme in new[]{AppTheme.System,AppTheme.Light,AppTheme.Dark}){var expected=new AppPreferences(mode,theme,false);expected.Save(path);Assert(AppPreferences.Load(path)==expected);}}
+            finally{if(File.Exists(path))File.Delete(path);Directory.Delete(Path.GetDirectoryName(path)!);}
+        });
+        Test("Missing and corrupt preferences default to System and BIOS",()=>{
+            var path=Path.Combine(Path.GetTempPath(),"aeris-invalid-"+Guid.NewGuid().ToString("N")+".json");try{Assert(AppPreferences.Load(path)==new AppPreferences());File.WriteAllText(path,"{broken}");Assert(AppPreferences.Load(path)==new AppPreferences());File.WriteAllText(path,"{\"LastMode\":999,\"Theme\":999}");Assert(AppPreferences.Load(path)==new AppPreferences());}finally{File.Delete(path);}
+        });
+        Test("Service starts the saved mode without an interactive window",()=>{
+            using var hardware=new DemoHardware();ServiceConfiguration? saved=null;
+            using(var engine=new ServiceEngine(hardware,new(ThermalMode.Max,false,new(),ThermalSettings.Default),c=>saved=c,true)){
+                engine.Step();Assert(engine.State.Mode==ThermalMode.Max && engine.State.Active && hardware.Boosts.Values.All(v=>v==100));
+                engine.Configure(engine.State.Configuration with{Mode=ThermalMode.Auto});engine.Step();Assert(saved?.Mode==ThermalMode.Auto && engine.State.Mode==ThermalMode.Auto);
+            }Assert(hardware.Profile==160 && hardware.Boosts.Values.All(v=>v==0));
+        });
+        Test("Service suspension preserves the boot preference and resumes it",()=>{
+            using var hardware=new DemoHardware();using var engine=new ServiceEngine(hardware,new(ThermalMode.Max,true,new(),ThermalSettings.Default),_=>{},true);
+            engine.Step();engine.Suspend();engine.Step();Assert(hardware.Profile==160 && engine.State.Configuration.Mode==ThermalMode.Max && engine.State.Mode==ThermalMode.Firmware);
+            engine.Resume();engine.Step();Assert(engine.State.Mode==ThermalMode.Max && engine.State.Active);
+        });
+        Test("Service hardware failure preserves preference and latches BIOS fallback",()=>{
+            using var hardware=new TestHardware{FailBoost=true};using var engine=new ServiceEngine(hardware,new(ThermalMode.Auto,true,new(),ThermalSettings.Default),_=>{},true);
+            engine.Step();Assert(engine.State.Mode==ThermalMode.Firmware && engine.State.Configuration.Mode==ThermalMode.Auto && engine.State.Error is not null && hardware.Profile==160);
+            hardware.FailBoost=false;engine.Step();Assert(engine.State.Mode==ThermalMode.Firmware && !engine.State.Active);
+            engine.Configure(engine.State.Configuration);engine.Step();Assert(engine.State.Mode==ThermalMode.Auto && engine.State.Active);
+        });
+        Test("Service save failure leaves the prior configuration intact",()=>{
+            using var hardware=new DemoHardware();using var engine=new ServiceEngine(hardware,ServiceConfiguration.Default,_=>throw new IOException("Simulated disk failure"),true);
+            Reject(()=>engine.Configure(ServiceConfiguration.Default with{Mode=ThermalMode.Max}));Assert(engine.State.Configuration.Mode==ThermalMode.Firmware && hardware.Profile==160);
+        });
+        Test("Service wire format preserves snapshots and saved configuration",()=>{
+            using var hardware=new DemoHardware();using var engine=new ServiceEngine(hardware,new(ThermalMode.Turbo,false,new(500,5000,250),ThermalSettings.Default),_=>{},true);engine.Step();
+            var copy=JsonSerializer.Deserialize<ServiceState>(JsonSerializer.Serialize(engine.State))!;
+            Assert(copy.Mode==ThermalMode.Turbo && !copy.Configuration.DetectRtx && copy.Configuration.Response.FallDelayMs==5000 && copy.Configuration.Curves.Auto.Points.Length==6 && copy.Sample!.Fans.Length==2);
+        });
+        Test("Service client exchanges typed configuration over a real local pipe",()=>{
+            string name="Aeris.Test."+Guid.NewGuid().ToString("N");
+            using var pipe=new System.IO.Pipes.NamedPipeServerStream(name,System.IO.Pipes.PipeDirection.InOut,1,System.IO.Pipes.PipeTransmissionMode.Byte,System.IO.Pipes.PipeOptions.Asynchronous|System.IO.Pipes.PipeOptions.CurrentUserOnly);
+            using var timeout=new System.Threading.CancellationTokenSource(5000);
+            var server=System.Threading.Tasks.Task.Run(async()=>{
+                await pipe.WaitForConnectionAsync(timeout.Token);using var reader=new StreamReader(pipe,System.Text.Encoding.UTF8,false,4096,true);using var writer=new StreamWriter(pipe,new System.Text.UTF8Encoding(false),4096,true){AutoFlush=true};
+                var request=JsonSerializer.Deserialize<ServiceRequest>(await ThermalService.ReadBounded(reader,timeout.Token))!;
+                Assert(request.Operation=="configure" && request.Configuration?.Mode==ThermalMode.Turbo);
+                await writer.WriteLineAsync(JsonSerializer.Serialize(new ServiceState(null,ThermalMode.Turbo,false,false,null,request.Configuration!,null)));
+            });
+            var reply=ServiceClient.Send(ServiceConfiguration.Default with{Mode=ThermalMode.Turbo},name);server.GetAwaiter().GetResult();Assert(reply.Mode==ThermalMode.Turbo && reply.Configuration.Mode==ThermalMode.Turbo);
+        });
+        Test("Service pipe messages are bounded",()=>{
+            using var stream=new MemoryStream(System.Text.Encoding.UTF8.GetBytes(new string('x',65537)));using var reader=new StreamReader(stream);
+            Reject(()=>ThermalService.ReadBounded(reader,System.Threading.CancellationToken.None).GetAwaiter().GetResult());
+        });
+        Test("Service rejects invalid configuration before saving or writing",()=>{
+            using var hardware=new DemoHardware();bool saved=false;using var engine=new ServiceEngine(hardware,ServiceConfiguration.Default,_=>saved=true,true);
+            Reject(()=>engine.Configure(ServiceConfiguration.Default with{Mode=(ThermalMode)999}));Assert(!saved && hardware.Profile==160);
+        });
         Test("Idle timeout boundaries and Never",()=>{Assert(!KeyboardPanel.ShouldTimeout(0,uint.MaxValue));foreach(int seconds in new[]{30,60,120,300,600,1800,3600,7200}){Assert(!KeyboardPanel.ShouldTimeout(seconds,(uint)(seconds*1000-1)));Assert(KeyboardPanel.ShouldTimeout(seconds,(uint)(seconds*1000)));Assert(KeyboardPanel.ShouldTimeout(seconds,uint.MaxValue));}});
         Test("Curve control points and interpolation",()=>{Assert(FanPolicy.Demand(50)==40);Assert(FanPolicy.Demand(55)==48);Assert(FanPolicy.Demand(85)==100);Assert(FanPolicy.Demand(100)==100);});
         Test("Curve demand stays between 30 and 100",()=>{for(int i=0;i<=125;i++)Assert(FanPolicy.Demand(i) is >=30 and <=100);});

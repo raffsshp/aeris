@@ -18,7 +18,8 @@ internal sealed class ColorPickerWindow : Window {
 
     public ColorPickerWindow(Window owner,Color initial){
         Owner=owner;Title="Aeris · Choose a color";Width=450;Height=520;ResizeMode=ResizeMode.NoResize;WindowStartupLocation=WindowStartupLocation.CenterOwner;
-        Background=new SolidColorBrush(Color.FromRgb(12,18,22));Foreground=Brushes.WhiteSmoke;FontFamily=new FontFamily("Segoe UI");Resources.MergedDictionaries.Add(owner.Resources);
+        Background=new SolidColorBrush(Color.FromRgb(12,18,22));Foreground=Brushes.WhiteSmoke;FontFamily=new FontFamily("Segoe UI");Resources.MergedDictionaries.Add(owner.Resources);ThemePalette.BindWindow(this);
+        ThemePalette.Bind(HexInput,Control.BackgroundProperty,"InputBrush");ThemePalette.Bind(HexInput,Control.ForegroundProperty,"TextBrush");ThemePalette.Bind(HexInput,TextBox.CaretBrushProperty,"TextBrush");
         var body=new StackPanel{Margin=new Thickness(24)};Content=body;
         body.Children.Add(new TextBlock{Text="Choose a color",FontSize=24,FontWeight=FontWeights.SemiBold,Margin=new Thickness(0,0,0,14)});body.Children.Add(preview);
         var palette=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(0,12,0,12)};body.Children.Add(palette);

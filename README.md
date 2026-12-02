@@ -2,11 +2,13 @@
 
 **Your system. Cooler.**
 
-A lightweight Windows 11 utility for fan control, display brightness and four-zone keyboard lighting on the **Dell G15 5525**. Built with C#/.NET 10, WPF and a system tray interface. The application, installer, documentation and diagnostics are in English.
+A lightweight Windows 11 utility for fan control and four-zone keyboard lighting on the **Dell G15 5525**. Built with C#/.NET 10, WPF and a system tray interface. The application, installer, documentation and diagnostics are in English.
 
-[Download the installer](https://github.com/raffsshp/aeris/releases/latest) · [Release notes](CHANGELOG.md) · [Build instructions](docs/BUILD.md)
+[Download the 1.5.0 preview](https://github.com/raffsshp/aeris/releases/tag/v1.5.0) · [Release notes](CHANGELOG.md) · [Build instructions](docs/BUILD.md)
 
 ![Thermal dashboard](docs/images/thermal.png)
+
+The 1.5.0 preview includes the pre-sign-in service. Its installation and session-zero startup were checked, but the elevated live IPC/hardware test and a complete reboot are still pending. The last stable release is [1.4.1](https://github.com/raffsshp/aeris/releases/tag/v1.4.1).
 
 ## Fan control
 
@@ -19,19 +21,23 @@ Both fans follow the highest selected valid temperature. The primary WMI sensor 
 | **Turbo** | Aggressive curve. Game Shift maximum at 75 °C, released at 72 °C after the fall delay. |
 | **Max** | Continuous native Game Shift maximum cooling. |
 
-**Configure curves** edits temperature/demand points, the Turbo threshold, hysteresis and idle threshold. Ramp-up, ramp-down and polling intervals are configurable. Demand percentage is not an exact RPM percentage. G/F9 keeps its firmware behavior and takes priority over a custom curve.
+**Settings** edits temperature/demand points, the Turbo threshold, hysteresis and idle threshold. Ramp-up, ramp-down and polling intervals are configurable. Demand percentage is not an exact RPM percentage. G/F9 keeps its firmware behavior and takes priority over a custom curve.
 
 ![Curve editor](docs/images/curves.png)
 
-Independent recovery attempts to restore the previous profile after a crash or expired heartbeat. Normal exit and suspension also restore active custom control. Aeris starts in **Off / BIOS**.
+Independent recovery attempts to restore the previous profile after a crash or expired heartbeat. The last explicitly selected fan mode is restored at startup. The default on a fresh installation is **Off / BIOS**. Suspension restores BIOS control temporarily and resumes the selected mode after wake.
+
+With the optional **Aeris Thermal Control** Windows service installed, cooling starts before sign-in and continues when the interface exits. The interface sends settings to the service; only one Aeris controller owns the fans. Without the service, exiting Aeris restores the original profile.
+
+## Appearance
+
+The title-bar theme icon cycles **System → Light → Dark** with a single click. System is the default and follows the Windows app theme, including changes while Aeris is running. The theme and RTX detection preference are saved.
+
+![Light theme](docs/images/thermal-light.png)
 
 ## Displays
 
-The internal panel uses Windows brightness control. Compatible external displays use DDC/CI. Changes apply live while dragging or scrolling over the slider.
-
-**Odyssey G5 uses software dimming.** Hardware brightness commands can restart some G5 monitors, so Aeris blocks DDC/CI for that family. A temporary click-through overlay dims only the G5 image. It does not reduce the backlight, is removed on exit, and can be reset from the tray. Exclusive fullscreen games and the Windows secure desktop may bypass it.
-
-![Display controls](docs/images/display.png)
+Monitor controls are hidden and inactive in 1.5.0. Opening Aeris does not discover displays, send brightness commands or create dimming overlays. The experimental display implementation remains in the source for future work.
 
 ## Keyboard
 
@@ -49,12 +55,14 @@ Firmware may require physical keyboard/touchpad activity before lighting respond
 
 ## Install
 
-1. Download `Aeris-Setup-1.4.1-x64.exe` and `SHA256SUMS.txt` from the release.
+1. Download `Aeris-Setup-1.5.0-x64.exe` and `SHA256SUMS.txt` from the release.
 2. Run setup from your own administrator account. The .NET runtime is included.
-3. Choose the optional Windows startup task and desktop shortcut.
-4. Open Aeris and select a fan mode. Closing the window keeps it in the tray; **Exit and restore profile** stops it.
+3. Keep **Start fan control before sign-in** enabled to install the automatic Windows service. Choose whether to open the tray interface after sign-in and create a desktop shortcut.
+4. Open Aeris and select a fan mode. Closing the window keeps it in the tray; with the service installed, **Exit** closes the interface while cooling continues. Choose **Off / BIOS** to stop custom fan control.
 
-Upgrades request a graceful shutdown of the previous instance. Startup uses an elevated interactive task. Settings are stored in `%LOCALAPPDATA%\Aeris`; uninstall removes the program and startup task while retaining settings.
+Upgrades request a graceful shutdown of the previous instance. Startup uses an elevated interactive task. User settings are stored in `%LOCALAPPDATA%\Aeris`; the administrator-only shared thermal configuration is in `%PROGRAMDATA%\Aeris\service.json`. Uninstall restores the thermal profile and removes the service, program and startup task while retaining settings.
+
+The service runs as LocalSystem in session zero with automatic startup and a Windows Management Instrumentation dependency. It waits for the Dell interface to become available. It cannot apply fan settings before Windows and the required hardware interface load. A complete power-on test still requires restarting the computer.
 
 The executable and installer are not Authenticode-signed. A signed Git commit is separate from Windows publisher signing. Aeris installs no custom BIOS or kernel driver and sends no network telemetry.
 
