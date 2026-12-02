@@ -1,0 +1,17 @@
+diagnostics/
+.tools/
+dist/
+**/bin/
+**/obj/
+.vs/
+*.user
+*.suo
+*.tmp
+.env
+.env.*
+*.pfx
+*.p12
+*.pem
+*.key
+*.jks
+*.keystore

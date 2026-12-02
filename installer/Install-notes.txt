@@ -1,0 +1,24 @@
+AERIS
+Your system. Cooler.
+
+Aeris 1.4.1 is a personal Windows 11 x64 utility for the Dell G15 5525.
+The installer includes the .NET runtime; no separate runtime installation is required.
+
+FAN CONTROL
+Off / BIOS returns cooling to the captured firmware profile. Auto uses a balanced custom curve. Turbo uses an aggressive curve with a configurable Game Shift threshold. Max maintains native Game Shift maximum cooling. Edit the points in Configure curves.
+
+Aeris starts in Off / BIOS. Closing the window keeps it in the system tray. Exit restores the previous thermal profile when Aeris owns fan control. Independent recovery also handles an unresponsive or terminated parent process. Avoid running another active fan controller at the same time.
+
+DISPLAYS
+The built-in panel uses Windows brightness control. Compatible external displays use DDC/CI. Odyssey G5 uses software dimming because hardware brightness commands can restart that monitor. The effect changes the image, not the physical backlight, and is removed when Aeris exits.
+
+KEYBOARD
+Apply confirms color, brightness and idle timeout together. On and Off preserve the applied settings. The firmware may require keyboard or touchpad activity before lighting responds. BIOS AC/battery backlight timers can turn the light off before the Aeris timeout.
+
+STARTUP AND PERMISSIONS
+Install from your own administrator account. The optional startup task runs in your interactive session with the permissions required to access the thermal interface. Keep AWCC available until lighting and shortcuts have been checked for your configuration.
+
+VALIDATION
+Native Game Shift, fan RPM and profile restoration were tested on a Dell G15 5525 with BIOS 1.28.0 and RTX 3060 Laptop GPU. Other hardware is not supported by this release. Percentage is firmware demand, not an exact RPM percentage. Motor acceleration takes time even when the maximum command is sent immediately.
+
+The application and installer do not have an Authenticode publisher signature. Git commit signatures are separate from Windows code signing. No custom BIOS or kernel driver is installed. Aeris does not send telemetry over the network.

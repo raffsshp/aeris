@@ -1,0 +1,18 @@
+<UserControl x:Class="Aeris.DisplayPanel" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+ <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="24"/><ColumnDefinition Width="282"/></Grid.ColumnDefinitions>
+  <Border Background="#152025" CornerRadius="14" Padding="25"><StackPanel>
+   <TextBlock Text="Your displays" Foreground="#EEF4F3" FontSize="24" FontWeight="SemiBold"/><TextBlock Text="Display identification, resolution and brightness without AWCC." Foreground="#869796" FontSize="12" Margin="0,9,0,24"/>
+   <ComboBox x:Name="DisplayList" DisplayMemberPath="Title" SelectionChanged="DisplaySelected"/>
+   <Border Background="#101A1F" CornerRadius="12" Margin="0,20,0,0" Padding="22"><StackPanel><TextBlock x:Name="DisplayName" Text="Identifying…" FontSize="21" Foreground="#EEF4F3"/><TextBlock x:Name="DisplaySpecs" Foreground="#85E3BB" FontSize="16" Margin="0,12,0,0"/><TextBlock x:Name="DisplayId" Foreground="#869796" FontSize="11" Margin="0,9,0,0" TextWrapping="Wrap"/></StackPanel></Border>
+   <TextBlock x:Name="DisplayStatus" Text="Querying Windows…" Foreground="#869796" FontSize="12" TextWrapping="Wrap" Margin="0,21,0,0"/>
+   <TextBlock x:Name="DisplayInventory" Foreground="#869796" FontSize="11" TextWrapping="Wrap" Margin="0,20,0,0"/>
+  </StackPanel></Border>
+  <Border Grid.Column="2" Background="#152025" CornerRadius="14" Padding="22"><StackPanel>
+   <TextBlock x:Name="BrightnessTitle" Text="Brightness" Foreground="#EEF4F3" FontSize="21"/><TextBlock x:Name="BrightnessLabel" Text="—" Foreground="#85E3BB" FontSize="42" FontWeight="Light" Margin="0,16,0,7"/>
+   <Slider x:Name="BrightnessSlider" Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True" Value="50" ValueChanged="BrightnessChanged" PreviewMouseWheel="BrightnessWheel" IsEnabled="False"/>
+   <Button x:Name="ApplyDisplayButton" Content="Reapply brightness" Click="ApplyDisplay" IsEnabled="False" Margin="0,18,0,8"/><Button x:Name="ReadDdcButton" Content="Check controls" Click="ReadDdc" IsEnabled="False"/>
+   <TextBlock x:Name="DisplayNotice" Text="Applied live when dragging or scrolling over the slider. Only displays with available brightness control are listed." Foreground="#869796" FontSize="11" TextWrapping="Wrap" Margin="0,19,0,0"/>
+   <Border Height="1" Background="#2A373C" Margin="0,20,0,20"/><Button x:Name="RefreshDisplaysButton" Content="Identify again" Click="RefreshDisplays"/><Button Content="Windows settings" Click="OpenDisplaySettings" Background="Transparent" FontSize="11" Margin="0,9,0,0"/>
+  </StackPanel></Border>
+ </Grid>
+</UserControl>
