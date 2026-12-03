@@ -74,3 +74,7 @@ Mode selection is independent of baseline, external Game Shift and protection st
 Sources: [AlienFX CLI](https://github.com/T-Troll/alien-tools/blob/master/Doc/alienfan-cli.md?plain=1), [AlienFX fan GUI](https://github.com/T-Troll/alien-tools/blob/master/Doc/alienfan-gui.md?plain=1), [Dell offset explanation](https://www.dell.com/support/kbdoc/en-ms/000221917/fan-speed-offset-configuration-on-performance-page-in-alienware-command-center).
 
 Validation: 160 application checks passed, including six simulated service-backed UI checks. The isolated installer verified 256 files, passed 81 installed core checks and uninstalled while preserving the Start menu shortcut. The 1.6.0 production upgrade is awaiting Windows UAC approval; a complete reboot test remains pending.
+
+## Post-release deployment verification — 2026-12-03
+
+The pending local 1.6.0 deployment completed at 14:37 BRT. The installed product reports 1.6.0; AerisThermal is Running/Automatic as LocalSystem in session zero. The saved Turbo mode (3) was preserved before/after the upgrade and across five read-only service samples. The samples reported active boost 34 without errors. The tray task was enabled with PT0S delay and the tray process was running. This verifies the local upgrade and read-only service state, not a complete reboot, maximum-speed service probe or long-duration thermal calibration.

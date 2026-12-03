@@ -4,7 +4,11 @@
 
 A lightweight Windows 11 utility for fan control and four-zone keyboard lighting on the **Dell G15 5525**. Built with C#/.NET 10, WPF and a system tray interface. The application, installer, documentation and diagnostics are in English.
 
-[Download the 1.6.0 preview](https://github.com/raffsshp/aeris/releases/tag/v1.6.0) · [Release notes](CHANGELOG.md) · [Build instructions](docs/BUILD.md)
+**Latest available version: 1.6.0 preview · Windows 11 x64**
+
+[**Download the Windows installer**](https://github.com/raffsshp/aeris/releases/download/v1.6.0/Aeris-Setup-1.6.0-x64.exe) · [SHA-256 checksum](https://github.com/raffsshp/aeris/releases/download/v1.6.0/SHA256SUMS.txt) · [GitHub release](https://github.com/raffsshp/aeris/releases/tag/v1.6.0) · [Build instructions](docs/BUILD.md)
+
+The installer includes the .NET runtime, an optional automatic fan service and the sign-in tray interface. See [what changed in 1.6.0](CHANGELOG.md#160-preview--2026-12-03).
 
 ![Thermal dashboard](docs/images/thermal.png)
 
@@ -61,7 +65,7 @@ Firmware may require physical keyboard/touchpad activity before lighting respond
 
 ## Install
 
-1. Download `Aeris-Setup-1.6.0-x64.exe` and `SHA256SUMS.txt` from the release.
+1. Download [Aeris-Setup-1.6.0-x64.exe](https://github.com/raffsshp/aeris/releases/download/v1.6.0/Aeris-Setup-1.6.0-x64.exe) and [SHA256SUMS.txt](https://github.com/raffsshp/aeris/releases/download/v1.6.0/SHA256SUMS.txt).
 2. Run setup from your own administrator account. The .NET runtime is included.
 3. Keep **Start fan control before sign-in** enabled to install the automatic Windows service. Choose whether to open the tray interface after sign-in and create a desktop shortcut.
 4. Open Aeris and select a fan mode. Closing the window keeps it in the tray; with the service installed, **Exit** closes the interface while cooling continues. Choose **Off / BIOS** to stop custom fan control.
@@ -75,6 +79,10 @@ The executable and installer are not Authenticode-signed. A signed Git commit is
 ## Requirements and validation
 
 Windows 11 x64 build 22000+, Dell G15 5525, administrator access, the Alienware WMI thermal interface, AW-ELC `187C:0550` for lighting, and NVML for optional NVIDIA temperatures.
+
+Version 1.6.0 passed **160 application checks**. The isolated installer verified **256 payload files**, passed **81 installed core checks** and uninstalled successfully while preserving the existing Start menu shortcut.
+
+The local upgrade to 1.6.0 completed successfully. The service was verified as automatic LocalSystem in session zero, the saved Turbo mode was preserved across five read-only samples, and the tray startup task was enabled with no artificial delay. These checks do not replace a complete reboot or long-duration thermal testing.
 
 Validated with BIOS 1.28.0 and RTX 3060 Laptop GPU. Native Game Shift was confirmed in approximately 280–320 ms with peaks around 5,900/5,800 RPM; RPM readings appeared after approximately 2.5 seconds. This is not long-duration noise/temperature calibration or support for other models.
 
