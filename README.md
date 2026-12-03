@@ -4,7 +4,7 @@
 
 A lightweight Windows 11 utility for fan control and four-zone keyboard lighting on the **Dell G15 5525**. Built with C#/.NET 10, WPF and a system tray interface. The application, installer, documentation and diagnostics are in English.
 
-**Latest available version: 1.6.0 preview · Windows 11 x64**
+**Latest release: 1.6.0 · Windows 11 x64**
 
 [**Download the Windows installer**](https://github.com/raffsshp/aeris/releases/download/v1.6.0/Aeris-Setup-1.6.0-x64.exe) · [SHA-256 checksum](https://github.com/raffsshp/aeris/releases/download/v1.6.0/SHA256SUMS.txt) · [GitHub release](https://github.com/raffsshp/aeris/releases/tag/v1.6.0) · [Build instructions](docs/BUILD.md)
 
@@ -12,7 +12,7 @@ The installer includes the .NET runtime, an optional automatic fan service and t
 
 ![Thermal dashboard](docs/images/thermal.png)
 
-The 1.6.0 preview includes the pre-sign-in service. A complete power-on before sign-in still requires a manual reboot check. Firmware boost-to-RPM behavior is hardware dependent. The last stable release is [1.4.1](https://github.com/raffsshp/aeris/releases/tag/v1.4.1).
+Version 1.6.0 is the latest release and includes the pre-sign-in service. A complete power-on before sign-in still requires a manual reboot check. Firmware boost-to-RPM behavior is hardware dependent.
 
 ## Fan control
 

@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.6.0 preview — 2026-12-03
+## 1.6.0 — 2026-12-03
 
 - Made the selected fan mode independent of actual firmware state: baseline, protection and external Game Shift no longer silently select another mode.
 - Changed curves to firmware boost 0–100, with zero restoring the captured automatic profile after the fall delay. Curves may end below 100.
