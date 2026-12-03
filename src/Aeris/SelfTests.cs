@@ -13,6 +13,7 @@ public static class SelfTests {
         void Test(string name,Action action){try{action();results.Add(new{name,passed=true,error=(string?)null});}catch(Exception e){failed++;results.Add(new{name,passed=false,error=e.Message});}}
         void Reject(Action action){bool rejected=false;try{action();}catch{rejected=true;}Assert(rejected,"The invalid operation was accepted");}
         StorageTests.Run(Test,Assert);
+        CalibrationTests.Run(Test,Assert);
         Test("UI instance guard admits one owner and activates followers",()=>{
             string name=@"Global\Aeris.Test.Instance."+Guid.NewGuid().ToString("N");
             using(var owner=new UiInstanceGuard(name)){Assert(owner.First);System.Threading.Tasks.Task.Run(()=>{using var follower=new UiInstanceGuard(name);Assert(!follower.First);}).GetAwaiter().GetResult();}

@@ -1,5 +1,5 @@
 #ifndef AppVersion
-#define AppVersion "1.6.1"
+#define AppVersion "1.7.0"
 #endif
 [Setup]
 #ifdef InstallerVerification
@@ -18,7 +18,7 @@ OutputBaseFilename=Aeris-Setup-{#AppVersion}-x64
 #endif
 AppVersion={#AppVersion}
 AppPublisher=Aeris · Personal Tools
-AppComments=Thermal, display and lighting control for Dell G15 5525
+AppComments=Thermal calibration and lighting control for compatible Dell G15 systems
 DefaultDirName={autopf}\Aeris
 DisableProgramGroupPage=yes
 SetupIconFile=..\src\Aeris\Assets\aeris.ico

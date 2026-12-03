@@ -35,8 +35,8 @@
     <Grid>
      <Grid.RowDefinitions><RowDefinition Height="144"/><RowDefinition Height="17"/><RowDefinition Height="143"/><RowDefinition Height="17"/><RowDefinition Height="*"/></Grid.RowDefinitions>
      <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="14"/><ColumnDefinition/></Grid.ColumnDefinitions>
-      <Border Background="{DynamicResource SurfaceBrush}" CornerRadius="14" Padding="21,18"><StackPanel><TextBlock Text="PRIMARY SENSOR" Foreground="{DynamicResource Muted}" FontSize="10"/><TextBlock x:Name="PrincipalValue" Text="—" FontSize="43" FontWeight="Light" Margin="0,7,0,1"/><TextBlock Text="WMI · sensor 1 · identity unconfirmed" FontSize="10" Foreground="{DynamicResource Muted}"/></StackPanel></Border>
-      <Border Grid.Column="2" Background="{DynamicResource SurfaceBrush}" CornerRadius="14" Padding="21,18"><StackPanel><TextBlock Text="GEFORCE RTX 3060" Foreground="{DynamicResource Muted}" FontSize="10"/><TextBlock x:Name="GpuValue" Text="—" FontSize="43" FontWeight="Light" Margin="0,7,0,1"/><TextBlock x:Name="GpuCaption" Text="NVIDIA driver reading" FontSize="10" Foreground="{DynamicResource Muted}"/></StackPanel></Border>
+      <Border Background="{DynamicResource SurfaceBrush}" CornerRadius="14" Padding="21,18"><StackPanel><TextBlock Text="PRIMARY SENSOR" Foreground="{DynamicResource Muted}" FontSize="10"/><TextBlock x:Name="PrincipalValue" Text="—" FontSize="43" FontWeight="Light" Margin="0,7,0,1"/><TextBlock x:Name="PrincipalCaption" Text="WMI · linked firmware sensors · identity unconfirmed" TextWrapping="Wrap" FontSize="10" Foreground="{DynamicResource Muted}"/></StackPanel></Border>
+      <Border Grid.Column="2" Background="{DynamicResource SurfaceBrush}" CornerRadius="14" Padding="21,18"><StackPanel><TextBlock x:Name="GpuName" Text="GPU TEMPERATURE" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Muted}" FontSize="10"/><TextBlock x:Name="GpuValue" Text="—" FontSize="43" FontWeight="Light" Margin="0,7,0,1"/><TextBlock x:Name="GpuCaption" Text="NVIDIA driver reading" FontSize="10" Foreground="{DynamicResource Muted}"/></StackPanel></Border>
      </Grid>
      <Border Grid.Row="2" Background="{DynamicResource SurfaceAltBrush}" CornerRadius="14" Padding="21,15">
       <Grid><Grid.RowDefinitions><RowDefinition Height="25"/><RowDefinition/></Grid.RowDefinitions><Grid><TextBlock Text="HIGHEST TEMPERATURE" Foreground="{DynamicResource Muted}" FontSize="10"/><TextBlock x:Name="HottestValue" Text="—" HorizontalAlignment="Right" FontSize="12" Foreground="{DynamicResource Mint}"/></Grid>
@@ -45,8 +45,8 @@
      </Border>
      <Border Grid.Row="4" Background="{DynamicResource SurfaceAltBrush}" CornerRadius="14" Padding="21,17">
       <StackPanel><Grid><TextBlock Text="FANS" Foreground="{DynamicResource Muted}" FontSize="10"/><TextBlock x:Name="ProfileText" Text="Profile —" HorizontalAlignment="Right" Foreground="{DynamicResource Muted}" FontSize="10"/></Grid>
-       <Grid Margin="0,20,0,10"><StackPanel><TextBlock Text="Fan 01" FontSize="13"/><TextBlock Text="Sensor 1" Foreground="{DynamicResource Muted}" FontSize="10" Margin="0,3,0,0"/></StackPanel><TextBlock x:Name="Fan1Value" Text="— RPM" HorizontalAlignment="Right" FontSize="21" FontWeight="Light"/></Grid><ProgressBar x:Name="Fan1Bar" Maximum="5000"/>
-       <Grid Margin="0,18,0,10"><StackPanel><TextBlock Text="Fan 02" FontSize="13"/><TextBlock Text="Sensor 6" Foreground="{DynamicResource Muted}" FontSize="10" Margin="0,3,0,0"/></StackPanel><TextBlock x:Name="Fan2Value" Text="— RPM" HorizontalAlignment="Right" FontSize="21" FontWeight="Light"/></Grid><ProgressBar x:Name="Fan2Bar" Maximum="5000"/>
+       <Grid Margin="0,20,0,10"><StackPanel><TextBlock Text="Fan 01" FontSize="13"/><TextBlock x:Name="Fan1Sensor" Text="Sensor —" Foreground="{DynamicResource Muted}" FontSize="10" Margin="0,3,0,0"/></StackPanel><TextBlock x:Name="Fan1Value" Text="— RPM" HorizontalAlignment="Right" FontSize="21" FontWeight="Light"/></Grid><ProgressBar x:Name="Fan1Bar" Maximum="5000"/>
+       <Grid Margin="0,18,0,10"><StackPanel><TextBlock Text="Fan 02" FontSize="13"/><TextBlock x:Name="Fan2Sensor" Text="Sensor —" Foreground="{DynamicResource Muted}" FontSize="10" Margin="0,3,0,0"/></StackPanel><TextBlock x:Name="Fan2Value" Text="— RPM" HorizontalAlignment="Right" FontSize="21" FontWeight="Light"/></Grid><ProgressBar x:Name="Fan2Bar" Maximum="5000"/>
       </StackPanel>
      </Border>
     </Grid>
@@ -69,9 +69,9 @@
      </StackPanel></Grid>
     </Border>
    </Grid>
-   </TabItem><TabItem Header="Keyboard"><local:KeyboardPanel x:Name="LightingPanel"/></TabItem></TabControl>
+   </TabItem><TabItem Header="Keyboard"><local:KeyboardPanel x:Name="LightingPanel"/></TabItem><TabItem Header="Calibration"><local:CalibrationPanel x:Name="CalibrationView"/></TabItem></TabControl>
    <Grid Grid.Row="3" VerticalAlignment="Bottom"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-    <StackPanel><TextBlock x:Name="StatusText" Text="Preparing sensors…" FontSize="10" Foreground="{DynamicResource Muted}"/><TextBlock x:Name="NoticeText" Text="Aeris 1.6.1 · Dell G15 5525" FontSize="9" Foreground="{DynamicResource Muted}" Margin="0,4,0,0"/></StackPanel>
+    <StackPanel><TextBlock x:Name="StatusText" Text="Preparing sensors…" FontSize="10" Foreground="{DynamicResource Muted}"/><TextBlock x:Name="NoticeText" Text="Aeris 1.7.0 · hardware discovery" FontSize="9" Foreground="{DynamicResource Muted}" Margin="0,4,0,0"/></StackPanel>
     <CheckBox Grid.Column="1" x:Name="StartupToggle" Content="Start with Windows" Click="StartupChanged" VerticalAlignment="Center" Margin="10,0,20,0"/><Button Grid.Column="2" Content="Exit" Click="ExitClick" Background="Transparent" Foreground="{DynamicResource Muted}" Padding="10,8"/>
    </Grid>
   </Grid>

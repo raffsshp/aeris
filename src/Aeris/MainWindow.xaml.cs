@@ -35,16 +35,19 @@ public partial class MainWindow : Window {
     private readonly bool serviceManaged;
     private ServiceState? serviceState;
     private readonly Func<ServiceConfiguration?,Task<ServiceState>> serviceTransport;
+    private readonly Func<string,Task<ServiceState>> serviceActions;
     private Mutex? thermalOwner;
     private ThermalMode CurrentMode=>serviceManaged?serviceState?.Configuration.Mode??preferences.LastMode:controller.Mode;
     private bool ControlActive=>serviceManaged?serviceState?.Active==true:controller.Active;
     private bool ExternalOverride=>serviceManaged?serviceState?.ExternalOverride==true:controller.ExternalOverride;
     private bool NativeMaximum=>serviceManaged?serviceState?.NativeMaximum==true:controller.NativeMaximum;
     private int? CurrentBoost=>serviceManaged?serviceState?.AppliedBoost:controller.AppliedBoost;
-    public MainWindow(bool demo,EventWaitHandle signal,EventWaitHandle quitSignal,AppPreferences? initialPreferences=null,Func<ServiceConfiguration?,Task<ServiceState>>? serviceTransport=null,EventWaitHandle? globalShow=null,EventWaitHandle? globalQuit=null) {
+    public MainWindow(bool demo,EventWaitHandle signal,EventWaitHandle quitSignal,AppPreferences? initialPreferences=null,Func<ServiceConfiguration?,Task<ServiceState>>? serviceTransport=null,EventWaitHandle? globalShow=null,EventWaitHandle? globalQuit=null,Func<string,Task<ServiceState>>? serviceActions=null) {
         this.demo=demo;showSignal=signal;this.quitSignal=quitSignal;globalShowSignal=globalShow;globalQuitSignal=globalQuit;
         InitializeComponent();
         preferences=initialPreferences??(demo?new():AppPreferences.Load());
+        this.serviceActions=serviceActions??(action=>Task.Run(()=>ServiceClient.Action(action)));
+        CalibrationView.CommandRequested+=CalibrationCommand;
         this.serviceTransport=serviceTransport??(configuration=>Task.Run(()=>ServiceClient.Send(configuration)));
         serviceManaged=serviceTransport is not null || !demo && ThermalService.Installed;
         if(!demo && !serviceManaged)thermalOwner=ThermalOwnership.Acquire();
@@ -99,7 +102,7 @@ public partial class MainWindow : Window {
                 initialized=false;GpuToggle.IsChecked=config.DetectRtx;RiseSetting.SelectedValue=response.RiseDelayMs.ToString();FallSetting.SelectedValue=response.FallDelayMs.ToString();PollSetting.SelectedValue=response.PollIntervalMs.ToString();initialized=true;
                 if(serviceState.Sample is not null){latest=serviceState.Sample;Render(latest,config.DetectRtx);}else Unavailable(serviceState.Error??"Waiting for the boot fan service");
                 if(serviceState.Error is not null)StatusText.Text=serviceState.Error;
-                RefreshMode();return;
+                RefreshMode();CalibrationView.Render(serviceState.Device,serviceState.Calibration,latest,true,demo?true:null);return;
             }
             var sample=await Task.Run(()=>{
                 if(controller.Active && recovery.WasRestored)controller.Pause("Independent recovery restored BIOS control. Select your mode again to resume boost.");
@@ -109,7 +112,7 @@ public partial class MainWindow : Window {
                 return value;
             });
             if(quitting)return;
-            latest=sample;Render(sample,gpu);RefreshMode();
+            latest=sample;Render(sample,gpu);RefreshMode();CalibrationView.Render((hardware as ICalibrationHardware)?.Discover(),null,latest,false,demo?true:null);
         } catch(Exception e) {
             Storage.Log(e.ToString());
             try{await Task.Run(()=>controller.Pause(e.Message));}catch(Exception restore){Storage.Log(restore.ToString());}
@@ -121,7 +124,8 @@ public partial class MainWindow : Window {
         PrincipalValue.Text=value.Principal.Valid(now)?$"{value.Principal.Value:0}°":"—";
         GpuValue.Text=gpu && value.Gpu.Valid(now)?$"{value.Gpu.Value:0}°":"—";
         GpuCaption.Text=!gpu?"Reading paused · Optimus":value.Gpu.Valid(now)?"NVIDIA driver reading":"No reading available";
-        var one=value.Fans.FirstOrDefault(f=>f.Id==50);var two=value.Fans.FirstOrDefault(f=>f.Id==51);
+        var one=value.Fans.FirstOrDefault();var two=value.Fans.Skip(1).FirstOrDefault();
+        Fan1Sensor.Text=one is null?"Sensor —":$"ID {one.Id} · sensor {one.SensorId}";Fan2Sensor.Text=two is null?"Sensor —":$"ID {two.Id} · sensor {two.SensorId}";
         Fan1Value.Text=one is null?"— RPM":$"{one.Rpm:N0} RPM";Fan2Value.Text=two is null?"— RPM":$"{two.Rpm:N0} RPM";
         Fan1Bar.Value=one?.Rpm??0;Fan2Bar.Value=two?.Rpm??0;
         Fan1Bar.Maximum=one?.MaxRpm is >0?one.MaxRpm:5000;Fan2Bar.Maximum=two?.MaxRpm is >0?two.MaxRpm:5000;
@@ -146,20 +150,28 @@ public partial class MainWindow : Window {
     }
     private string ModeName()=>CurrentMode switch{ThermalMode.Max=>"Max",ThermalMode.Auto=>"Auto",ThermalMode.Turbo=>"Turbo",_=>"Off · BIOS"};
     private void RefreshMode(){
+        var device=serviceState?.Device;
+        if(device is not null){GpuName.Text=device.Gpu.Split(" / ").FirstOrDefault(name=>name.Contains("NVIDIA",StringComparison.OrdinalIgnoreCase))??device.Gpu;GpuName.ToolTip=device.Gpu;PrincipalCaption.Text="WMI · highest valid linked sensor · identity unconfirmed";}
         bool externalG=ExternalOverride || !ControlActive && latest?.Profile==171;
         foreach(var pair in new[]{(FirmwareButton,ThermalMode.Firmware),(CurveButton,ThermalMode.Auto),(TurboButton,ThermalMode.Turbo),(BoostButton,ThermalMode.Max)}){
             bool selected=pair.Item2==CurrentMode;
+            pair.Item1.IsEnabled=pair.Item2==ThermalMode.Firmware || device?.CalibrationRequired!=true;
             pair.Item1.Background=ThemePalette.Get(this,selected?"Mint":"ButtonBrush");pair.Item1.Foreground=ThemePalette.Get(this,selected?"SelectedTextBrush":"TextBrush");
         }
         CurveSummary.Text=$"Auto: boost {curves.Auto.Points[^1].Demand} at {curves.Auto.Points[^1].Temperature} °C · Turbo maximum at {curves.TurboMaximumAt} °C";
         string? fault=serviceManaged?serviceState?.Error:controller.FaultReason;
-        ModeDescription.Text=fault is not null?$"{ModeName()} is selected. Boost paused; {(ControlActive?"recovery pending":"BIOS fallback active")}. Select the mode again to retry.":externalG?$"{ModeName()} remains selected. External Game Shift (G/F9) is active; the selected curve resumes when it is released.":CurrentMode switch{
+        ModeDescription.Text=serviceState?.Calibration?.Running==true?$"Calibration is running. {ModeName()} remains selected and resumes when measurements finish.":fault is not null?$"{ModeName()} is selected. Boost paused; {(ControlActive?"recovery pending":"BIOS fallback active")}. Select the mode again to retry.":externalG?$"{ModeName()} remains selected. External Game Shift (G/F9) is active; the selected curve resumes when it is released.":CurrentMode switch{
             ThermalMode.Auto=>"Balanced temperature-to-boost curve. Boost 0 uses the BIOS baseline; the selected mode stays Auto.",
             ThermalMode.Turbo=>$"Performance boost curve. Native maximum at {curves.TurboMaximumAt} °C; release below {curves.TurboMaximumAt-curves.TurboHysteresis} °C after the ramp-down delay.",
             ThermalMode.Max=>NativeMaximum?"Native Game Shift maintains maximum cooling. Max stays selected until you choose another mode.":"Maximum boost for both fans. Actual RPM is determined by the firmware.",
             _=>"No additional Aeris boost. The BIOS manages cooling."
         };
+        if(device?.CalibrationRequired==true && serviceState?.Calibration?.Running!=true)ModeDescription.Text="Open Calibration to identify and measure this device before enabling custom boost. The saved mode remains selected.";
         if(fault is not null){StatusText.Text=fault;StatusText.ToolTip=fault;}
+    }
+    private async Task CalibrationCommand(string action){
+        if(!serviceManaged){CalibrationView.ShowError("Install the fan service to calibrate hardware.");return;}
+        await io.WaitAsync();try{serviceState=action=="get"?await serviceTransport(null):await serviceActions(action);if(serviceState.Sample is not null){latest=serviceState.Sample;Render(latest,serviceState.Configuration.DetectRtx);}CalibrationView.Render(serviceState.Device,serviceState.Calibration,latest,true,demo?true:null);RefreshMode();lastPoll=DateTimeOffset.MinValue;}finally{io.Release();}
     }
     private Task<ServiceState> ConfigureService(ThermalMode mode,bool gpu,ResponseSettings timing,ThermalSettings settings){
         var configuration=new ServiceConfiguration(mode,gpu,timing,settings);

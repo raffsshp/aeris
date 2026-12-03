@@ -16,10 +16,10 @@ From the repository root:
 
 The script reads the project version, regenerates branding, publishes a self-contained win-x64 application, copies runtime license notices, runs application tests, compiles the English installer and writes checksums.
 
-Outputs for 1.6.1:
+Outputs for 1.7.0:
 
-- `dist/Aeris-1.6.1/`: self-contained application.
-- `dist/Aeris-Setup-1.6.1-x64.exe`: installer.
+- `dist/Aeris-1.7.0/`: self-contained application.
+- `dist/Aeris-Setup-1.7.0-x64.exe`: installer.
 - `dist/SHA256SUMS.txt`: installer checksum.
 
 Use `-SkipTests` only when packaging an already-validated build. Interactive UI tests require an available Windows desktop.
@@ -27,7 +27,7 @@ Use `-SkipTests` only when packaging an already-validated build. Interactive UI 
 Application-only build:
 
 ```powershell
-dotnet publish src/Aeris/Aeris.csproj -c Release -r win-x64 --self-contained true -o dist/Aeris-1.6.1
+dotnet publish src/Aeris/Aeris.csproj -c Release -r win-x64 --self-contained true -o dist/Aeris-1.7.0
 ```
 
 `./scripts/Start-Aeris.ps1` launches the current release and gracefully replaces an older instance.
@@ -35,7 +35,7 @@ dotnet publish src/Aeris/Aeris.csproj -c Release -r win-x64 --self-contained tru
 ## Application tests
 
 ```powershell
-./tests/Test-Aeris.ps1 -ExecutablePath ./dist/Aeris-1.6.1/Aeris.exe
+./tests/Test-Aeris.ps1 -ExecutablePath ./dist/Aeris-1.7.0/Aeris.exe
 ```
 
 This runs domain tests, WPF UI tests, independent recovery and tray/single-instance/shutdown checks using simulated hardware and a separate demo instance namespace. It does not change live cooling or lighting.
@@ -43,7 +43,7 @@ This runs domain tests, WPF UI tests, independent recovery and tray/single-insta
 Core tests on a Windows build agent:
 
 ```powershell
-$process = Start-Process ./dist/Aeris-1.6.1/Aeris.exe -ArgumentList '--self-test diagnostics/core.json' -Wait -PassThru
+$process = Start-Process ./dist/Aeris-1.7.0/Aeris.exe -ArgumentList '--self-test diagnostics/core.json' -Wait -PassThru
 if ($process.ExitCode -ne 0) { throw 'Core tests failed.' }
 ```
 
@@ -66,6 +66,15 @@ Run read-only inventory and telemetry from an administrator PowerShell session:
 ```
 
 Reports go to the ignored `diagnostics/` directory. Explicit display software-dimming and native fan probes are also available. The fan hardware probe temporarily changes cooling, arms recovery and attempts to restore the original state; avoid concurrent active fan controllers.
+
+Read-only discovery for the calibration preview:
+
+```powershell
+$process = Start-Process ./dist/Aeris-1.7.0/Aeris.exe -ArgumentList '--hardware-discovery diagnostics/device.json' -Verb RunAs -WindowStyle Hidden -Wait -PassThru
+Get-Content ./diagnostics/device.json
+```
+
+Elevation is needed to enumerate the Dell thermal instance on the tested G15. Discovery sends no fan writes. Use the installed service and Calibration tab for the explicit physical sweep; do not run it during a game. Core calibration tests use virtual time and simulated dynamic fan IDs; UI tests cover preflight, service start/cancel and saved-mode preservation.
 
 ## Release checklist
 

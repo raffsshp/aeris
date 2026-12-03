@@ -35,6 +35,11 @@ public static class UiTests {
             Check("BIOS fallback keeps the user's mode highlighted",Field<TextBlock>("ModeDescription").Text.Contains("Auto is selected") && ((SolidColorBrush)Field<Button>("CurveButton").Background).Color==((SolidColorBrush)window.FindResource("Mint")).Color);
             Field<Button>("TurboButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(500);
             Check("Explicit service mode selection is remembered",State().Configuration.Mode==ThermalMode.Turbo && Field<AppPreferences>("preferences").LastMode==ThermalMode.Turbo);
+            var calibration=Field<CalibrationPanel>("CalibrationView");
+            calibration.StartButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(700);
+            Check("Calibration starts through the service without changing the selected mode",State().Calibration?.Running==true && State().Configuration.Mode==ThermalMode.Turbo && calibration.CancelButton.IsEnabled);
+            calibration.CancelButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(700);
+            Check("Calibration cancellation restores baseline and resumes the saved selection",State().Calibration?.Running==false && State().Calibration?.Report?.BaselineRestored==true && State().Configuration.Mode==ThermalMode.Turbo);
         }catch(Exception error){failures++;checks.Add(new{name="Service-backed UI",passed=false,error=error.ToString()});}
         Storage.Write(System.IO.Path.GetFullPath(output),new{passed=checks.Count-failures,failed=failures,tests=checks,hardware="simulated service"});return failures==0?0:1;
     }
@@ -100,7 +105,19 @@ public static class UiTests {
             var picker=new ColorPickerWindow(window,((SolidColorBrush)window.FindResource("Mint")).Color);picker.HexInput.Text="#0C22FF";
             Check("English color picker synchronizes HEX and RGB",picker.SelectedColor==Color.FromRgb(12,34,255) && picker.ApplyButton.IsEnabled);
             picker.HexInput.Text="#GG0000";Check("English color picker rejects invalid HEX",!picker.ApplyButton.IsEnabled);picker.Close();
-            var tabs=Field<TabControl>("MainTabs");Check("Only Thermal and Keyboard tabs are exposed",tabs.Items.Count==2 && tabs.Items.Cast<TabItem>().All(t=>!((string)t.Header).Contains("Display")));
+            var tabs=Field<TabControl>("MainTabs");Check("Thermal Keyboard and Calibration tabs are exposed without Displays",tabs.Items.Count==3 && tabs.Items.Cast<TabItem>().All(t=>!((string)t.Header).Contains("Display")));
+            var calibration=Field<CalibrationPanel>("CalibrationView");
+            var device=new DemoHardware().Discover();var sample=new DemoHardware().Read(true);
+            calibration.Render(device,null,sample,true,true);
+            Check("Calibration shows discovered hardware and permits a cool AC session",calibration.StartButton.IsEnabled && calibration.DeviceName.Text.Contains("Dell G15"));
+            calibration.Render(device,new("Completed","Saved calibration",100,false,device),sample with{Principal=new(91,DateTimeOffset.Now)},true,true);
+            Check("A saved report cannot hide a hot calibration preflight",!calibration.StartButton.IsEnabled && calibration.CalibrationStatus.Text.Contains("cool"));
+            calibration.Render(device,null,sample,true,false);
+            Check("Calibration is disabled on battery",!calibration.StartButton.IsEnabled && calibration.CalibrationStatus.Text.Contains("AC"));
+            calibration.Render(device with{ProtocolVerified=false,Reason="Unsupported firmware"},null,sample,true,true);
+            Check("Unsupported protocols remain read only",!calibration.StartButton.IsEnabled && calibration.CalibrationStatus.Text.Contains("Unsupported"));
+            calibration.Render(device,new("Boost","Measuring",30,true,device),sample,true,true);
+            Check("Calibration exposes cancellation while measuring",calibration.CancelButton.IsEnabled && !calibration.StartButton.IsEnabled && !calibration.DetectButton.IsEnabled);
             Check("No display controller or reset action is instantiated",window.FindName("ScreenPanel")==null && Field<Forms.NotifyIcon>("tray").ContextMenuStrip!.Items.Cast<Forms.ToolStripItem>().All(i=>!(i.Text??"").Contains("dimming")));
             Check("Thermal settings use the concise label",(string)Field<Button>("EditCurvesButton").Content=="Settings");
             Check("System is the default theme",Field<AppPreferences>("preferences").Theme==AppTheme.System);

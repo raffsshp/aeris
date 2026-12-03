@@ -10,6 +10,8 @@ A lightweight Windows 11 utility for fan control and four-zone keyboard lighting
 
 The installer includes the .NET runtime, an optional automatic fan service and the sign-in tray interface. See [what changed in 1.6.1](CHANGELOG.md#161--2026-12-03).
 
+**Calibration preview: 1.7.0** — [Download preview installer](https://github.com/raffsshp/aeris/releases/download/v1.7.0/Aeris-Setup-1.7.0-x64.exe) · [Preview release and checksum](https://github.com/raffsshp/aeris/releases/tag/v1.7.0). This adds hardware discovery and opt-in fan calibration for compatible Dell G15 thermal interfaces. Other G15 models remain experimental; this is not universal PC fan control. Version 1.6.1 remains the stable release.
+
 ![Thermal dashboard](docs/images/thermal.png)
 
 Version 1.6.1 fixes recovery-journal file-sharing failures that could pause boost during gaming, and enforces a single production interface across versions and sessions. It includes the pre-sign-in service. A complete power-on before sign-in still requires a manual reboot check. Firmware boost-to-RPM behavior is hardware dependent.
@@ -40,6 +42,24 @@ Factory curves from older releases migrate to the new zero-boost defaults. Custo
 Independent recovery attempts to restore the previous profile after a crash or expired heartbeat. The last explicitly selected fan mode is restored at startup and stays selected throughout baseline cooling, Game Shift and protection fallback. The default on a fresh installation is **Off / BIOS**. Suspension restores BIOS control temporarily and resumes the selected mode after wake.
 
 With the optional **Aeris Thermal Control** Windows service installed, cooling starts before sign-in and continues when the interface exits. The interface sends settings to the service; only one Aeris controller owns the fans. Without the service, exiting Aeris restores the original profile.
+
+## Hardware calibration preview
+
+Open **Calibration** after installing the fan service. Aeris detects the model, BIOS, CPU, GPU, fan IDs, linked sensors and firmware profiles. Intel versus AMD and RTX 3050 versus RTX 3060 are discovered automatically; the thermal protocol determines compatibility. Discovery does not change cooling, and installation never starts calibration automatically.
+
+1. Close games, connect AC power and let the notebook cool below 65 °C on the firmware sensor and 60 °C on the GPU. Turn off external Game Shift before starting.
+2. Click **Start calibration**. Allow 3–6 minutes for the BIOS baseline, boost 10–100 in steps of 10, and native Game Shift when available. Boost 0 records automatic BIOS cooling; the fans are not commanded off.
+3. Inspect each fan's sustained RPM and peak RPM separately. Unstable points are marked. **Copy report** exports the detected hardware and measurements as JSON.
+
+Calibration stops on AC loss, unavailable firmware temperature, temperatures above 75 °C (firmware) or 72 °C (GPU), profile/boost interference, or its seven-minute limit. **Cancel calibration** restores the captured automatic profile. Restoration must be confirmed before the saved fan mode resumes; a failed restoration exposes **Retry restoration** and keeps independent recovery armed. Only a complete report with stable nonzero boost-100 measurements, plus stable Game Shift when supported, replaces a previous calibration.
+
+The report is saved in `%PROGRAMDATA%\Aeris\calibration.json` and tied to the machine, BIOS and discovered fan topology. A changed fingerprint requires recalibration on experimental models. Unknown protocols receive no fan writes. The existing G15 5525 protocol remains available without mandatory recalibration. Idle calibration measures behavior at the observed temperatures; it does not guarantee the same RPM under gaming load or replace the temperature/boost curves. Aeris does not bypass firmware RPM limits, flash the BIOS or apply boost above 100.
+
+The 1.7.0 preview passed simulated calibration and UI tests. Read-only discovery confirmed a G15 5525 / BIOS 1.28.0 with fan IDs 50 and 51 and native Game Shift support. Physical calibration sweeps and other G15 variants still require validation. Lighting compatibility remains limited to the existing AW-ELC controller.
+
+![Calibration tab with simulated hardware](docs/images/calibration.png)
+
+Validation: **182 application checks passed**. The isolated preview installer verified **256 payload files**, passed **96 installed core checks** and uninstalled successfully without changing the existing startup task or Start menu shortcut. The installed production version was left running.
 
 ## Appearance
 

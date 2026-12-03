@@ -146,7 +146,7 @@ public sealed class ThermalController {
             }
             takeoverRequested=false;
             double hottest=Mode==ThermalMode.Max?0:FanPolicy.Hottest(sample,gpu);
-            if(sample.Fans.Length!=2 || !sample.Fans.Select(f=>f.Id).Order().SequenceEqual(new[]{50,51}))throw new InvalidOperationException("Both fans must be available.");
+            if(sample.Fans.Length!=2 || sample.Fans.Select(f=>f.Id).Distinct().Count()!=2 || sample.Fans.Any(f=>f.Id is <1 or >255))throw new InvalidOperationException("Both fans must be available.");
             if(Mode==ThermalMode.Turbo){if(hottest>=curves.TurboMaximumAt)turboLatched=true;else if(hottest<=curves.TurboMaximumAt-curves.TurboHysteresis)turboLatched=false;}
             var selectedCurve=Mode==ThermalMode.Turbo?curves.Turbo:curves.Auto;
             bool immediate=Mode==ThermalMode.Max || Mode==ThermalMode.Turbo && turboLatched || selectedCurve.Demand(hottest)==100;
@@ -155,7 +155,7 @@ public sealed class ThermalController {
             if(target==0){Restore();return;}
             bool wantNative=(Mode==ThermalMode.Max || Mode==ThermalMode.Turbo && target==100 && (turboLatched || nativeMaximum)) && hardware is INativeMaximumHardware fast && fast.NativeMaximumAvailable;
             if(original is null){
-                var point=hardware.Capture();if(point.Profile==0 || point.Boosts.Count!=2 || !point.Boosts.Keys.Order().SequenceEqual(new[]{50,51}) || point.Boosts.Values.Any(v=>v is <0 or >100))throw new InvalidOperationException("Select an automatic firmware profile before applying boost.");
+                var point=hardware.Capture();if(point.Profile==0 || point.Boosts.Count!=2 || !point.Boosts.Keys.Order().SequenceEqual(sample.Fans.Select(f=>f.Id).Order()) || point.Boosts.Values.Any(v=>v is <0 or >100))throw new InvalidOperationException("Select an automatic firmware profile before applying boost.");
                 arm(point);original=point;rpmGraceUntil=now.AddSeconds(4);
                 if(wantNative){if(point.Profile!=171)((INativeMaximumHardware)hardware).EnterNativeMaximum();nativeMaximum=true;}
                 else if(point.Profile==171 && hardware is INativeMaximumHardware maximum)maximum.LeaveNativeMaximum(target);

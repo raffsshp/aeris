@@ -8,31 +8,33 @@ using System.Runtime.InteropServices;
 
 namespace Aeris;
 
-public sealed class WmiHardware : IThermalHardware, INativeMaximumHardware {
+public sealed class WmiHardware : IThermalHardware, INativeMaximumHardware, ICalibrationHardware {
     private dynamic? service;
     private dynamic? device;
     private readonly List<int> profiles = new();
     private readonly Dictionary<int,(int Sensor,int Max)> metadata=new();
     private Reading gpu = new(null,DateTimeOffset.MinValue);
     private readonly NvidiaSensor nvidiaSensor = new();
-    private bool disposed;
+    private bool disposed,calibrationAuthorized,calibrationAccepted,gameShiftMethod;
+    private int[] fanIds=Array.Empty<int>();
+    private CalibrationDevice? discovered;
+    public CalibrationDevice Discover(){try{Initialize();}catch(Exception error){discovered=(discovered??HardwareInventory.Read()) with{ProtocolVerified=false,CalibrationRequired=true,Reason=error.Message};}return discovered!;}
+    public IDisposable AuthorizeCalibration(){var device=Discover();if(!device.ProtocolVerified)throw new NotSupportedException(device.Reason);calibrationAuthorized=true;return new CalibrationAuthorization(()=>calibrationAuthorized=false);}
+    public void AcceptCalibration(CalibrationReport report){if(discovered is null || !CalibrationStore.Matches(report,discovered.Fingerprint))throw new InvalidOperationException("Calibration does not match this hardware and BIOS.");calibrationAccepted=true;discovered=discovered with{CalibrationRequired=false,Reason=null};}
+    private void RequireWriteAccess(){Initialize();if(!calibrationAuthorized && !calibrationAccepted && discovered!.CalibrationRequired)throw new InvalidOperationException("Calibrate this device before enabling custom fan boost.");}
     private void Initialize() {
         if (device is not null) return;
         dynamic locator=Activator.CreateInstance(Type.GetTypeFromProgID("WbemScripting.SWbemLocator")!)!;
         dynamic? cim=null;
         try {
-            cim=locator.ConnectServer(".",@"root\cimv2");
-            dynamic models=cim.ExecQuery("SELECT Model FROM Win32_ComputerSystem");
-            try {
-                string model="";
-                foreach(dynamic item in (IEnumerable)models) { try { model=(string)item.Model; } finally { Marshal.FinalReleaseComObject(item); } }
-                if (model!="Dell G15 5525") throw new NotSupportedException("This version supports the Dell G15 5525.");
-            } finally { Marshal.FinalReleaseComObject(models); }
+            discovered??=HardwareInventory.Read();
+            if(!HardwareInventory.IsCandidate(discovered))throw new NotSupportedException("Fan calibration currently supports compatible Dell G15 Alienware WMI interfaces. Other computers remain unsupported for fan writes.");
             service=locator.ConnectServer(".",@"root\wmi"); service.Security_.ImpersonationLevel=3;
             dynamic instances=service.ExecQuery("SELECT * FROM AWCCWmiMethodFunction");
             try { foreach(dynamic item in (IEnumerable)instances) { if(device is not null) { Marshal.FinalReleaseComObject(item); throw new InvalidOperationException("More than one thermal interface was found."); } device=item; } }
             finally { Marshal.FinalReleaseComObject(instances); }
             if(device is null) throw new NotSupportedException("Alienware thermal interface not found.");
+            foreach(string method in new[]{"Thermal_Control","Thermal_Information","GetFanSensors"})if(!MethodMatches(method))throw new NotSupportedException("The firmware method signature is not supported: "+method);
             var fans=new List<int>(); var seen=new HashSet<long>();
             for(int index=0;index<64;index++) {
                 long value=Call("Thermal_Information",3,index,0,true);
@@ -42,9 +44,24 @@ public sealed class WmiHardware : IThermalHardware, INativeMaximumHardware {
                 else if(value<0x100) profiles.Add((int)value);
                 if(index==63) throw new InvalidOperationException("Thermal discovery exceeded its limit.");
             }
-            if(!fans.Order().SequenceEqual(new[]{50,51}) || profiles.Count==0) throw new NotSupportedException("Unsupported fan mapping.");
+            if(fans.Count!=2 || fans.Distinct().Count()!=2 || fans.Any(f=>f is <1 or >255) || !profiles.Any(p=>p!=171))throw new NotSupportedException("This backend requires two distinct fans and an automatic firmware profile.");
+            fanIds=fans.Order().ToArray();
+            foreach(int id in fanIds){int sensor=checked((int)Call("GetFanSensors",2,id)),maximum=Get(9,id),rpm=Get(5,id),boost=Get(12,id);if(sensor is <0 or >255 || maximum is <0 or >20000 || rpm is <0 or >20000 || boost is <0 or >100)throw new NotSupportedException("The thermal protocol returned an unsupported fan descriptor.");metadata[id]=(sensor,maximum);}
+            int current=Get(11);if(current!=0 && !profiles.Contains(current))throw new NotSupportedException("The active firmware profile does not match the discovered protocol.");
+            gameShiftMethod=MethodMatches("GameShiftStatus");
+            var descriptors=fanIds.Select(id=>new FanDescriptor(id,metadata[id].Sensor,metadata[id].Max)).ToArray();
+            string fingerprint=HardwareInventory.TopologyFingerprint(discovered.Fingerprint,descriptors,profiles.ToArray());
+            calibrationAccepted=CalibrationStore.Load(fingerprint) is not null;
+            bool known=discovered.Model.Equals("Dell G15 5525",StringComparison.OrdinalIgnoreCase);
+            discovered=discovered with{Fingerprint=fingerprint,Fans=descriptors,Profiles=profiles.ToArray(),ProtocolVerified=true,NativeMaximumSupported=gameShiftMethod && profiles.Contains(171),CalibrationRequired=!known && !calibrationAccepted,Reason=null};
         } catch { DisposeCom(); throw; }
         finally { if(cim is not null) Marshal.FinalReleaseComObject(cim); Marshal.FinalReleaseComObject(locator); }
+    }
+    private bool MethodMatches(string name){
+        dynamic? methods=null,method=null,input=null,output=null,inputProperties=null,outputProperties=null,arg=null,result=null;
+        try{methods=device!.Methods_;method=methods.Item(name);input=method.InParameters;output=method.OutParameters;inputProperties=input.Properties_;outputProperties=output.Properties_;arg=inputProperties.Item("arg2");result=outputProperties.Item("argr");int a=(int)arg.CIMType,b=(int)result.CIMType;return a is 3 or 19 && b is 3 or 19;}
+        catch{return false;}
+        finally{foreach(object? value in new object?[]{arg,result,inputProperties,outputProperties,input,output,method,methods})if(value is not null && Marshal.IsComObject(value))Marshal.FinalReleaseComObject(value);}
     }
     private long Call(string method,int operation,int arg1=0,int arg2=0,bool enumeration=false) {
         dynamic? methods=null,definition=null,input=null,parameters=null,output=null,property=null;
@@ -64,9 +81,9 @@ public sealed class WmiHardware : IThermalHardware, INativeMaximumHardware {
     public Snapshot Read(bool nvidia) {
         ObjectDisposedException.ThrowIf(disposed,this); Initialize();
         Reading principal;
-        try { var temp=Get(4,1);principal=new(temp is >=10 and <=125 ? temp : null,DateTimeOffset.Now); }
+        try { var temperatures=metadata.Values.Select(v=>v.Sensor).Distinct().Select(id=>{try{return Get(4,id);}catch{return -1;}}).Where(t=>t is >=10 and <=125).ToArray();principal=new(temperatures.Length>0?temperatures.Max():null,DateTimeOffset.Now); }
         catch { principal=new(null,DateTimeOffset.Now); }
-        var fans=new[]{50,51}.Select(id=>{
+        var fans=fanIds.Select(id=>{
             if(!metadata.TryGetValue(id,out var info)){info=(checked((int)Call("GetFanSensors",2,id)),Get(9,id));metadata.Add(id,info);}
             return new Fan(id,info.Sensor,Get(5,id),Get(12,id),info.Max);
         }).ToArray();
@@ -76,42 +93,45 @@ public sealed class WmiHardware : IThermalHardware, INativeMaximumHardware {
         else nvidiaSensor.Dispose();
         return new(principal,nvidia?gpu:new(null,DateTimeOffset.Now),fans,Get(11),DateTimeOffset.Now,notice);
     }
-    public bool NativeMaximumAvailable {get{Initialize();return profiles.Contains(171);}}
+    public bool NativeMaximumAvailable {get{Initialize();return profiles.Contains(171) && gameShiftMethod;}}
     public void EnterNativeMaximum(){
-        Initialize();if(!NativeMaximumAvailable)throw new NotSupportedException("Game Shift is not supported by this firmware.");
+        RequireWriteAccess();if(!NativeMaximumAvailable)throw new NotSupportedException("Game Shift is not supported by this firmware.");
         Call("Thermal_Control",1,171);Call("GameShiftStatus",1,1);
         if(Get(11)!=171)throw new InvalidOperationException("The firmware did not confirm Game Shift mode.");
     }
     public void LeaveNativeMaximum(int retainedDemand){
         if(retainedDemand is <0 or >100)throw new ArgumentOutOfRangeException(nameof(retainedDemand));
-        Initialize();Call("GameShiftStatus",1,0);
-        foreach(int fan in new[]{50,51})Call("Thermal_Control",2,fan,retainedDemand);
+        RequireWriteAccess();Call("GameShiftStatus",1,0);
+        foreach(int fan in fanIds)Call("Thermal_Control",2,fan,retainedDemand);
         SetManual();
-        foreach(int fan in new[]{50,51})SetBoost(fan,retainedDemand);
+        foreach(int fan in fanIds)SetBoost(fan,retainedDemand);
     }
     public object DescribeCapabilities(){Initialize();long? gameShift=null;string? error=null;try{gameShift=Call("GameShiftStatus",2);}catch(Exception e){error=e.Message;}return new{Profiles=profiles.ToArray(),Profile=Get(11),NativeMaximumAvailable,GameShiftStatus=gameShift,GameShiftError=error,Sample=Read(false)};}
-    public RestorePoint Capture() { Initialize();return new(Get(11),new[]{50,51}.ToDictionary(id=>id,id=>Get(12,id))); }
-    public void SetManual() { Initialize();Call("Thermal_Control",1,0); if(Get(11)!=0) throw new InvalidOperationException("The firmware did not enter manual mode."); }
+    public RestorePoint Capture() { Initialize();return new(Get(11),fanIds.ToDictionary(id=>id,id=>Get(12,id))); }
+    public void SetManual() { RequireWriteAccess();Call("Thermal_Control",1,0); if(Get(11)!=0) throw new InvalidOperationException("The firmware did not enter manual mode."); }
     public void SetBoost(int fanId,int boost) {
-        if(fanId is not (50 or 51) || boost is <0 or >100) throw new ArgumentOutOfRangeException();
-        Initialize();Call("Thermal_Control",2,fanId,boost);
+        RequireWriteAccess();
+        if(!fanIds.Contains(fanId) || boost is <0 or >100)throw new ArgumentOutOfRangeException();Call("Thermal_Control",2,fanId,boost);
         if(Get(12,fanId)!=boost) throw new InvalidOperationException("Another controller changed the boost, or the firmware did not confirm the command.");
     }
     public void Restore(RestorePoint point) {
         Initialize();
-        if(point.Profile==0 || !profiles.Contains(point.Profile) || !point.Boosts.Keys.Order().SequenceEqual(new[]{50,51}) || point.Boosts.Values.Any(v=>v is <0 or >100)) throw new InvalidOperationException("Invalid recovery profile.");
-        if(profiles.Contains(171) && Get(11)==171 && point.Profile!=171)Call("GameShiftStatus",1,0);
+        if(point.Profile==0 || !profiles.Contains(point.Profile) || !point.Boosts.Keys.Order().SequenceEqual(fanIds) || point.Boosts.Values.Any(v=>v is <0 or >100)) throw new InvalidOperationException("Invalid recovery profile.");
+        if(gameShiftMethod && profiles.Contains(171) && Get(11)==171 && point.Profile!=171)Call("GameShiftStatus",1,0);
         Call("Thermal_Control",1,point.Profile);
-        if(point.Profile==171)Call("GameShiftStatus",1,1);
+        if(gameShiftMethod && point.Profile==171)Call("GameShiftStatus",1,1);
         if(Get(11)!=point.Profile)throw new InvalidOperationException("The firmware did not confirm the automatic profile; fan boost was preserved.");
         foreach(var entry in point.Boosts) Call("Thermal_Control",2,entry.Key,entry.Value);
         if(Get(11)!=point.Profile) throw new InvalidOperationException("Could not confirm restoration of the original profile.");
     }
-    private void DisposeCom() { if(device is not null) {Marshal.FinalReleaseComObject(device);device=null;} if(service is not null){Marshal.FinalReleaseComObject(service);service=null;}profiles.Clear();metadata.Clear(); }
+    private void DisposeCom() { if(device is not null) {Marshal.FinalReleaseComObject(device);device=null;} if(service is not null){Marshal.FinalReleaseComObject(service);service=null;}profiles.Clear();metadata.Clear();fanIds=Array.Empty<int>(); }
     public void Dispose(){nvidiaSensor.Dispose();DisposeCom();disposed=true;}
 }
 
-public sealed class DemoHardware : IThermalHardware {
+public sealed class DemoHardware : IThermalHardware, ICalibrationHardware {
+    public CalibrationDevice Discover()=>new("Dell","Simulated Dell G15","Demo BIOS","Simulated CPU","NVIDIA GeForce RTX 3060 Laptop GPU","demo-device",new[]{new FanDescriptor(50,1,5000),new(51,6,5000)},new[]{160,164},true,false,false);
+    public IDisposable AuthorizeCalibration()=>new CalibrationAuthorization(()=>{});
+    public void AcceptCalibration(CalibrationReport report){}
     public int Profile=160; public Dictionary<int,int> Boosts=new(){{50,0},{51,0}};
     public Snapshot Read(bool nvidia)=>new(new(54,DateTimeOffset.Now),new(nvidia?44:null,DateTimeOffset.Now),new[]{new Fan(50,1,2200,Boosts[50],5000),new Fan(51,6,2500,Boosts[51],5000)},Profile,DateTimeOffset.Now);
     public RestorePoint Capture()=>new(Profile,new(Boosts));

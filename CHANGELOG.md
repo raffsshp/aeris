@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.7.0 preview — 2026-12-03
+
+- Added a Calibration tab with CPU, GPU, BIOS, thermal protocol, fan and sensor discovery independent of the hardcoded 5525 fan IDs.
+- Added opt-in AC-only calibration: BIOS baseline, boost 10–100 in increments of 10 and optional native Game Shift, with separate peak and sustained RPM per fan.
+- Added temperature limits, cancellation, independent recovery, restoration confirmation, interference detection and a bounded test duration.
+- Saved complete reports against a machine/BIOS/topology fingerprint; experimental Dell G15 variants require a matching calibration before normal custom boost. Unsupported protocols remain read only.
+- Preserved the selected mode across calibration and retained prior calibration on incomplete or failed runs. Curves remain temperature-to-boost settings.
+- Added report copying, saved report display, dynamic fan labels and highest valid linked firmware temperature selection.
+- Made service telemetry requests use the latest immutable snapshot without waiting for a hardware operation.
+- Added ten calibration regression tests and UI/service integration coverage. Other G15 models and physical calibration sweeps remain experimental.
+
 ## 1.6.1 — 2026-12-03
 
 - Fixed Windows file-sharing collisions between recovery-journal readers and atomic heartbeat updates that could pause fan boost during gaming.
