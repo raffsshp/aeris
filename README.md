@@ -4,15 +4,15 @@
 
 A lightweight Windows 11 utility for fan control and four-zone keyboard lighting on the **Dell G15 5525**. Built with C#/.NET 10, WPF and a system tray interface. The application, installer, documentation and diagnostics are in English.
 
-**Latest published release: 1.6.0 · Windows 11 x64**
+**Latest release: 1.6.1 · Windows 11 x64**
 
-[**Download the Windows installer**](https://github.com/raffsshp/aeris/releases/download/v1.6.0/Aeris-Setup-1.6.0-x64.exe) · [SHA-256 checksum](https://github.com/raffsshp/aeris/releases/download/v1.6.0/SHA256SUMS.txt) · [GitHub release](https://github.com/raffsshp/aeris/releases/tag/v1.6.0) · [Build instructions](docs/BUILD.md)
+[**Download the Windows installer**](https://github.com/raffsshp/aeris/releases/download/v1.6.1/Aeris-Setup-1.6.1-x64.exe) · [SHA-256 checksum](https://github.com/raffsshp/aeris/releases/download/v1.6.1/SHA256SUMS.txt) · [GitHub release](https://github.com/raffsshp/aeris/releases/tag/v1.6.1) · [Build instructions](docs/BUILD.md)
 
 The installer includes the .NET runtime, an optional automatic fan service and the sign-in tray interface. See [what changed in 1.6.1](CHANGELOG.md#161--2026-12-03).
 
 ![Thermal dashboard](docs/images/thermal.png)
 
-The upcoming 1.6.1 validation build fixes recovery-journal file-sharing failures that could pause boost during gaming, and enforces a single production interface across versions and sessions. Its production upgrade and game capture are awaiting the Windows UAC confirmation. The published 1.6.0 includes the pre-sign-in service. A complete power-on before sign-in still requires a manual reboot check. Firmware boost-to-RPM behavior is hardware dependent.
+Version 1.6.1 fixes recovery-journal file-sharing failures that could pause boost during gaming, and enforces a single production interface across versions and sessions. It includes the pre-sign-in service. A complete power-on before sign-in still requires a manual reboot check. Firmware boost-to-RPM behavior is hardware dependent.
 
 ## Fan control
 
@@ -67,7 +67,7 @@ Firmware may require physical keyboard/touchpad activity before lighting respond
 
 ## Install
 
-1. Download [Aeris-Setup-1.6.0-x64.exe](https://github.com/raffsshp/aeris/releases/download/v1.6.0/Aeris-Setup-1.6.0-x64.exe) and [SHA256SUMS.txt](https://github.com/raffsshp/aeris/releases/download/v1.6.0/SHA256SUMS.txt).
+1. Download [Aeris-Setup-1.6.1-x64.exe](https://github.com/raffsshp/aeris/releases/download/v1.6.1/Aeris-Setup-1.6.1-x64.exe) and [SHA256SUMS.txt](https://github.com/raffsshp/aeris/releases/download/v1.6.1/SHA256SUMS.txt).
 2. Run setup from your own administrator account. The .NET runtime is included.
 3. Keep **Start fan control before sign-in** enabled to install the automatic Windows service. Choose whether to open the tray interface after sign-in and create a desktop shortcut.
 4. Open Aeris and select a fan mode. Closing the window keeps it in the tray; with the service installed, **Exit** closes the interface while cooling continues. Choose **Off / BIOS** to stop custom fan control.
@@ -84,7 +84,7 @@ Windows 11 x64 build 22000+, Dell G15 5525, administrator access, the Alienware 
 
 Version 1.6.1 passed **165 application checks**. The isolated installer verified **256 payload files**, passed **86 installed core checks** and uninstalled successfully while preserving the existing Start menu shortcut.
 
-The 1.6.0 local upgrade verified automatic LocalSystem service operation in session zero, preservation of Turbo across five read-only samples, and tray startup with no artificial delay. The 1.6.1 update adds concurrent storage regression tests and test-desktop isolation. A complete reboot and long-duration thermal testing remain separate checks.
+The 1.6.1 local upgrade preserved Turbo and verified one interface after two duplicate launch attempts. Under Minecraft load, 30 consecutive read-only samples showed 88–91 °C on the primary sensor, 56 °C on the GPU, profile 171/Game Shift, and roughly 5,000 RPM on both fans without control errors. A separate native capture observed a 5,700 RPM peak followed by about 5,000 RPM; a diagnostic-client timeout ended that capture after approximately 107 seconds and the previous Turbo setting was restored. A complete reboot and long-duration thermal testing remain separate checks.
 
 Validated with BIOS 1.28.0 and RTX 3060 Laptop GPU. Native Game Shift was confirmed in approximately 280–320 ms with peaks around 5,900/5,800 RPM; RPM readings appeared after approximately 2.5 seconds. This is not long-duration noise/temperature calibration or support for other models.
 
