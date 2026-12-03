@@ -1,13 +1,13 @@
 AERIS
 Your system. Cooler.
 
-Aeris 1.5.0 preview is a personal Windows 11 x64 utility for the Dell G15 5525.
+Aeris 1.6.0 preview is a personal Windows 11 x64 utility for the Dell G15 5525.
 The installer includes the .NET runtime; no separate runtime installation is required.
 
 FAN CONTROL
-Off / BIOS returns cooling to the captured firmware profile. Auto uses a balanced custom curve. Turbo uses an aggressive curve with a configurable Game Shift threshold. Max maintains native Game Shift maximum cooling. Edit the points in Settings.
+Off / BIOS returns cooling to the captured firmware profile. Auto uses a temperature-to-boost curve: zero through 50 C, boost 30 at 80 C, and boost 100 at 90 C by default. Turbo uses an aggressive curve with a configurable Game Shift threshold. Max maintains native Game Shift maximum cooling. Edit the points in Settings.
 
-Aeris remembers the last selected fan mode. The fresh-install default is Off / BIOS. Closing the window keeps it in the system tray. With the service installed, exiting the interface leaves fan control running. Off / BIOS stops custom control. Without the service, exit restores the previous thermal profile. Independent recovery also handles an unresponsive or terminated parent process. Avoid running another active fan controller at the same time.
+Aeris remembers the last selected fan mode and keeps it highlighted during baseline cooling, external Game Shift and protection fallback. A protection warning remains visible until you explicitly retry the selected mode. The fresh-install default is Off / BIOS. Closing the window keeps it in the system tray. With the service installed, exiting the interface leaves fan control running. Off / BIOS stops custom control. Without the service, exit restores the previous thermal profile. Independent recovery also handles an unresponsive or terminated parent process. Avoid running another active fan controller at the same time.
 
 APPEARANCE
 The theme icon cycles System, Light and Dark with one click. System is the default and follows Windows.
@@ -22,9 +22,9 @@ STARTUP AND PERMISSIONS
 Install from your own administrator account. The optional fan service starts automatically as Windows loads, before sign-in, and waits for the Dell thermal interface. The service cannot control fans before Windows and the hardware interface load. Select Auto, Turbo or Max in the interface to save the desired boot mode. The service keeps cooling active independently of the tray. The optional startup task runs in your interactive session with the permissions required to access the thermal interface. Keep AWCC available until lighting and shortcuts have been checked for your configuration.
 
 VALIDATION
-Native Game Shift, fan RPM and profile restoration were tested on a Dell G15 5525 with BIOS 1.28.0 and RTX 3060 Laptop GPU. Other hardware is not supported by this release. Percentage is firmware demand, not an exact RPM percentage. Motor acceleration takes time even when the maximum command is sent immediately.
+Native Game Shift, fan RPM and profile restoration were tested on a Dell G15 5525 with BIOS 1.28.0 and RTX 3060 Laptop GPU. Other hardware is not supported by this release. Boost 0-100 is an additional firmware request, not an RPM percentage. Boost 0 restores the captured BIOS profile; the fans may keep spinning. A boost of 30 does not imply 30% RPM. Customized curves may end below 100. Motor acceleration takes time even when the maximum command is sent immediately.
 
 The application and installer do not have an Authenticode publisher signature. Git commit signatures are separate from Windows code signing. No custom BIOS or kernel driver is installed. Aeris does not send telemetry over the network.
 
 PREVIEW VALIDATION
-The candidate service was installed as Automatic/LocalSystem and observed running in session zero. The elevated live hardware/IPC test was cancelled at UAC and has not completed. A full power-on before sign-in still requires a manual reboot check. The interface and simulated controller tests passed.
+The candidate service was installed as Automatic/LocalSystem and observed running in session zero. A full power-on before sign-in still requires a manual reboot check. The interface and simulated controller tests passed.

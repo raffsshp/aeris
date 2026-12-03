@@ -83,7 +83,7 @@ public sealed class WmiHardware : IThermalHardware, INativeMaximumHardware {
         if(Get(11)!=171)throw new InvalidOperationException("The firmware did not confirm Game Shift mode.");
     }
     public void LeaveNativeMaximum(int retainedDemand){
-        if(retainedDemand is <30 or >100)throw new ArgumentOutOfRangeException(nameof(retainedDemand));
+        if(retainedDemand is <0 or >100)throw new ArgumentOutOfRangeException(nameof(retainedDemand));
         Initialize();Call("GameShiftStatus",1,0);
         foreach(int fan in new[]{50,51})Call("Thermal_Control",2,fan,retainedDemand);
         SetManual();

@@ -54,15 +54,16 @@ public static class Storage {
 
 public sealed class FanPolicy {
     private int last,direction;
+    private bool hasSample;
     private DateTimeOffset pendingSince;
     private ResponseSettings settings;
     private CurveDefinition curve;
-    public FanPolicy(ResponseSettings? settings=null,int initial=0,CurveDefinition? curve=null){this.settings=(settings??new()).Checked();last=initial;this.curve=curve??ThermalSettings.Default.Auto;}
+    public FanPolicy(ResponseSettings? settings=null,int initial=0,CurveDefinition? curve=null){this.settings=(settings??new()).Checked();last=initial;hasSample=initial>0;this.curve=curve??ThermalSettings.Default.Auto;}
     public void Configure(ResponseSettings value){settings=value.Checked();direction=0;}
     public static int Demand(double temperature)=>ThermalSettings.Default.Auto.Demand(temperature);
     public int Next(double temperature,DateTimeOffset now,bool forceMaximum=false){
         var target=forceMaximum?100:curve.Demand(temperature);
-        if(forceMaximum || last==0){last=target;direction=0;return last;}
+        if(forceMaximum || !hasSample){hasSample=true;last=target;direction=0;return last;}
         int requested=Math.Sign(target-last);if(requested==0){direction=0;return last;}
         if(direction!=requested){direction=requested;pendingSince=now;}
         int delay=requested>0?settings.RiseDelayMs:settings.FallDelayMs;
@@ -84,53 +85,59 @@ public sealed class ThermalController {
     private RestorePoint? original;
     private FanPolicy policy=new();
     private int applied=-1,stoppedSamples;
-    private DateTimeOffset? stoppedSince,idleSince;
+    private DateTimeOffset? stoppedSince;
     private DateTimeOffset rpmGraceUntil=DateTimeOffset.MinValue;
     private ResponseSettings response=new();
     private ThermalSettings curves=ThermalSettings.Default;
-    private bool nativeMaximum,turboLatched;
+    private bool nativeMaximum,turboLatched,takeoverRequested;
     public ThermalMode Mode {get;private set;}
+    public string? FaultReason {get;private set;}
+    public bool ExternalOverride {get;private set;}
     public int? AppliedBoost=>original is null?null:applied;
     public bool Active=>original is not null;
     public bool NativeMaximum=>nativeMaximum;
     public ThermalController(IThermalHardware hardware,Action<RestorePoint> arm,Action<bool> pulse){this.hardware=hardware;this.arm=arm;this.pulse=pulse;}
-    public void Configure(ResponseSettings value){response=value.Checked();policy.Configure(response);idleSince=null;}
-    public void ConfigureCurves(ThermalSettings value){curves=value.Validated();ResetPolicy();idleSince=null;}
+    public void Configure(ResponseSettings value){response=value.Checked();policy.Configure(response);}
+    public void ConfigureCurves(ThermalSettings value){curves=value.Validated();ResetPolicy();}
     private void ResetPolicy(){policy=new(response,original is not null?Math.Max(0,applied):0,Mode==ThermalMode.Turbo?curves.Turbo:curves.Auto);}
     public void Select(ThermalMode mode){
         if(!Enum.IsDefined(mode))throw new ArgumentOutOfRangeException(nameof(mode));
-        if(Mode==mode){if(mode==ThermalMode.Firmware)Restore();return;}
+        if(ExternalOverride || FaultReason is not null && original is not null)Restore();
         if(mode==ThermalMode.Firmware)Restore();
-        Mode=mode;ResetPolicy();turboLatched=false;stoppedSamples=0;stoppedSince=null;idleSince=null;
+        Mode=mode;FaultReason=null;ExternalOverride=false;takeoverRequested=true;
+        ResetPolicy();turboLatched=false;stoppedSamples=0;stoppedSince=null;
     }
     public void Tick(Snapshot sample,bool gpu,DateTimeOffset? at=null){
-        if(Mode==ThermalMode.Firmware)return;
+        if(Mode==ThermalMode.Firmware || FaultReason is not null)return;
         try{
             var now=at??DateTimeOffset.Now;
+            if(ExternalOverride){
+                if(sample.Profile==171){if(original is not null)pulse(false);return;}
+                Restore();ResetPolicy();
+            }
+            if(!takeoverRequested && !nativeMaximum && sample.Profile==171){
+                ExternalOverride=true;nativeMaximum=true;applied=100;if(original is not null)pulse(false);return;
+            }
+            takeoverRequested=false;
             double hottest=Mode==ThermalMode.Max?0:FanPolicy.Hottest(sample,gpu);
             if(sample.Fans.Length!=2 || !sample.Fans.Select(f=>f.Id).Order().SequenceEqual(new[]{50,51}))throw new InvalidOperationException("Both fans must be available.");
-            if(Mode==ThermalMode.Auto && hottest<curves.FirmwareBelow){
-                idleSince??=now;if(original is null || (now-idleSince.Value).TotalMilliseconds>=response.FallDelayMs){Restore();return;}
-            }else idleSince=null;
             if(Mode==ThermalMode.Turbo){if(hottest>=curves.TurboMaximumAt)turboLatched=true;else if(hottest<=curves.TurboMaximumAt-curves.TurboHysteresis)turboLatched=false;}
-            bool immediate=Mode==ThermalMode.Max || (Mode==ThermalMode.Turbo && turboLatched) || (Mode==ThermalMode.Auto && hottest>=curves.Auto.Points[^1].Temperature);
+            var selectedCurve=Mode==ThermalMode.Turbo?curves.Turbo:curves.Auto;
+            bool immediate=Mode==ThermalMode.Max || Mode==ThermalMode.Turbo && turboLatched || selectedCurve.Demand(hottest)==100;
             int target=Mode==ThermalMode.Max?100:policy.Next(hottest,now,immediate);
-            bool wantNative=(Mode==ThermalMode.Max || (Mode==ThermalMode.Turbo && target==100 && (turboLatched || nativeMaximum))) && hardware is INativeMaximumHardware fast && fast.NativeMaximumAvailable;
+            // Zero is no additional boost. Restore the captured automatic profile, not manual zero.
+            if(target==0){Restore();return;}
+            bool wantNative=(Mode==ThermalMode.Max || Mode==ThermalMode.Turbo && target==100 && (turboLatched || nativeMaximum)) && hardware is INativeMaximumHardware fast && fast.NativeMaximumAvailable;
             if(original is null){
-                var point=hardware.Capture();if(point.Profile==0 || point.Boosts.Count!=2 || !point.Boosts.Keys.Order().SequenceEqual(new[]{50,51}) || point.Boosts.Values.Any(v=>v is <0 or >100))throw new InvalidOperationException("Select an automatic profile before starting fan control.");
-                arm(point);original=point;
-                if(wantNative){if(point.Profile!=171)((INativeMaximumHardware)hardware).EnterNativeMaximum();nativeMaximum=true;rpmGraceUntil=now.AddSeconds(4);}
-                else if(point.Profile==171 && hardware is INativeMaximumHardware maximum){maximum.LeaveNativeMaximum(target);rpmGraceUntil=now.AddSeconds(4);}
+                var point=hardware.Capture();if(point.Profile==0 || point.Boosts.Count!=2 || !point.Boosts.Keys.Order().SequenceEqual(new[]{50,51}) || point.Boosts.Values.Any(v=>v is <0 or >100))throw new InvalidOperationException("Select an automatic firmware profile before applying boost.");
+                arm(point);original=point;rpmGraceUntil=now.AddSeconds(4);
+                if(wantNative){if(point.Profile!=171)((INativeMaximumHardware)hardware).EnterNativeMaximum();nativeMaximum=true;}
+                else if(point.Profile==171 && hardware is INativeMaximumHardware maximum)maximum.LeaveNativeMaximum(target);
                 else{foreach(var fan in sample.Fans)hardware.SetBoost(fan.Id,target);hardware.SetManual();}
                 applied=-1;
             }else{
                 int expected=nativeMaximum?171:0;
-                if(sample.Profile!=expected){
-                    // A physical G/F9 activation takes priority over the custom curve.
-                    if(nativeMaximum && sample.Profile!=171){Restore();Mode=ThermalMode.Firmware;return;}
-                    if(!nativeMaximum && sample.Profile==171 && hardware is INativeMaximumHardware{NativeMaximumAvailable:true}){Mode=ThermalMode.Max;nativeMaximum=true;rpmGraceUntil=now.AddSeconds(4);target=100;wantNative=true;ResetPolicy();}
-                    else throw new InvalidOperationException("Another controller changed the profile. Control returned to the firmware.");
-                }
+                if(sample.Profile!=expected)throw new InvalidOperationException("The firmware profile changed externally. Custom boost is paused; your selected mode is preserved.");
                 if(wantNative && !nativeMaximum){((INativeMaximumHardware)hardware).EnterNativeMaximum();nativeMaximum=true;rpmGraceUntil=now.AddSeconds(4);}
                 else if(!wantNative && nativeMaximum){((INativeMaximumHardware)hardware).LeaveNativeMaximum(target);nativeMaximum=false;rpmGraceUntil=now.AddSeconds(4);stoppedSamples=0;stoppedSince=null;applied=-1;}
             }
@@ -138,10 +145,14 @@ public sealed class ThermalController {
             else if(applied!=target || sample.Fans.Any(f=>f.Boost!=target)){foreach(var fan in sample.Fans)hardware.SetBoost(fan.Id,target);applied=target;}
             stoppedSamples=sample.Fans.Any(f=>f.Rpm==0)?stoppedSamples+1:0;
             if(stoppedSamples==0)stoppedSince=null;else stoppedSince??=now;
-            if(stoppedSamples>=2 && now>=rpmGraceUntil && now-stoppedSince!.Value>=TimeSpan.FromSeconds(2))throw new InvalidOperationException("A fan did not respond. Control returned to the firmware.");
+            if(stoppedSamples>=2 && now>=rpmGraceUntil && now-stoppedSince!.Value>=TimeSpan.FromSeconds(2))throw new InvalidOperationException("A fan did not respond. Custom boost is paused; your selected mode is preserved.");
             pulse(false);
-        }catch{try{Restore();}finally{Mode=ThermalMode.Firmware;}throw;}
+        }catch(Exception e){Pause(e.Message);throw;}
     }
-    public void Restore(){if(original is null)return;hardware.Restore(original);pulse(true);original=null;applied=-1;nativeMaximum=false;turboLatched=false;rpmGraceUntil=DateTimeOffset.MinValue;}
-    public void Emergency(){try{Restore();}finally{Mode=ThermalMode.Firmware;}}
+    public void Restore(){
+        if(original is not null){hardware.Restore(original);pulse(true);original=null;}
+        applied=-1;nativeMaximum=false;ExternalOverride=false;turboLatched=false;rpmGraceUntil=DateTimeOffset.MinValue;
+    }
+    public void Pause(string reason){FaultReason=reason;Restore();}
+    public void Emergency()=>Restore();
 }

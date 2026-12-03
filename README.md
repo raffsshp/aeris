@@ -4,11 +4,11 @@
 
 A lightweight Windows 11 utility for fan control and four-zone keyboard lighting on the **Dell G15 5525**. Built with C#/.NET 10, WPF and a system tray interface. The application, installer, documentation and diagnostics are in English.
 
-[Download the 1.5.0 preview](https://github.com/raffsshp/aeris/releases/tag/v1.5.0) · [Release notes](CHANGELOG.md) · [Build instructions](docs/BUILD.md)
+[Download the 1.6.0 preview](https://github.com/raffsshp/aeris/releases/tag/v1.6.0) · [Release notes](CHANGELOG.md) · [Build instructions](docs/BUILD.md)
 
 ![Thermal dashboard](docs/images/thermal.png)
 
-The 1.5.0 preview includes the pre-sign-in service. Its installation and session-zero startup were checked, but the elevated live IPC/hardware test and a complete reboot are still pending. The last stable release is [1.4.1](https://github.com/raffsshp/aeris/releases/tag/v1.4.1).
+The 1.6.0 preview includes the pre-sign-in service. A complete power-on before sign-in still requires a manual reboot check. Firmware boost-to-RPM behavior is hardware dependent. The last stable release is [1.4.1](https://github.com/raffsshp/aeris/releases/tag/v1.4.1).
 
 ## Fan control
 
@@ -17,15 +17,21 @@ Both fans follow the highest selected valid temperature. The primary WMI sensor 
 | Mode | Default behavior |
 | --- | --- |
 | **Off / BIOS** | Restores the captured firmware profile; the fans remain available. |
-| **Auto** | Balanced proportional curve. BIOS control below 45 °C; 100% demand at 85 °C. |
+| **Auto** | Zero additional boost through 50 °C; boost 10 at 60 °C, 20 at 70 °C, 30 at 80 °C, 50 at 85 °C and 100 at 90 °C. |
 | **Turbo** | Aggressive curve. Game Shift maximum at 75 °C, released at 72 °C after the fall delay. |
 | **Max** | Continuous native Game Shift maximum cooling. |
 
-**Settings** edits temperature/demand points, the Turbo threshold, hysteresis and idle threshold. Ramp-up, ramp-down and polling intervals are configurable. Demand percentage is not an exact RPM percentage. G/F9 keeps its firmware behavior and takes priority over a custom curve.
+**Settings** edits temperature/boost points from **0 to 100**, the separate Turbo maximum threshold and hysteresis. Ramp-up, ramp-down and polling intervals are configurable. A user curve may finish below 100; its last value remains the ceiling above its last point.
+
+Boost is an additional firmware request, not a direct percentage of RPM. A boost of 30 may result in a different measured speed depending on temperature, firmware and the fan. Aeris does not calculate RPM as baseline plus a fixed percentage. Positive boost uses the firmware manual-control path required by the Dell interface; **boost 0 restores the captured automatic BIOS profile** and never means turn the fans off.
+
+The selected mode changes only through an explicit mode choice. Baseline cooling, a protection fallback and external Game Shift are separate runtime states. External G/F9 maximum cooling can temporarily override the curve while the selected mode remains highlighted; releasing it resumes the curve. Protection pauses boost and displays a persistent warning without replacing the mode with Off. Select that mode again to retry after resolving the fault.
+
+Factory curves from older releases migrate to the new zero-boost defaults. Customized points are preserved. `FirmwareBelow` in legacy JSON is retained for compatibility but no longer controls handoff; the zero-boost portion of the curve does.
 
 ![Curve editor](docs/images/curves.png)
 
-Independent recovery attempts to restore the previous profile after a crash or expired heartbeat. The last explicitly selected fan mode is restored at startup. The default on a fresh installation is **Off / BIOS**. Suspension restores BIOS control temporarily and resumes the selected mode after wake.
+Independent recovery attempts to restore the previous profile after a crash or expired heartbeat. The last explicitly selected fan mode is restored at startup and stays selected throughout baseline cooling, Game Shift and protection fallback. The default on a fresh installation is **Off / BIOS**. Suspension restores BIOS control temporarily and resumes the selected mode after wake.
 
 With the optional **Aeris Thermal Control** Windows service installed, cooling starts before sign-in and continues when the interface exits. The interface sends settings to the service; only one Aeris controller owns the fans. Without the service, exiting Aeris restores the original profile.
 
@@ -37,7 +43,7 @@ The title-bar theme icon cycles **System → Light → Dark** with a single clic
 
 ## Displays
 
-Monitor controls are hidden and inactive in 1.5.0. Opening Aeris does not discover displays, send brightness commands or create dimming overlays. The experimental display implementation remains in the source for future work.
+Monitor controls are hidden and inactive in 1.6.0. Opening Aeris does not discover displays, send brightness commands or create dimming overlays. The experimental display implementation remains in the source for future work.
 
 ## Keyboard
 
@@ -55,7 +61,7 @@ Firmware may require physical keyboard/touchpad activity before lighting respond
 
 ## Install
 
-1. Download `Aeris-Setup-1.5.0-x64.exe` and `SHA256SUMS.txt` from the release.
+1. Download `Aeris-Setup-1.6.0-x64.exe` and `SHA256SUMS.txt` from the release.
 2. Run setup from your own administrator account. The .NET runtime is included.
 3. Keep **Start fan control before sign-in** enabled to install the automatic Windows service. Choose whether to open the tray interface after sign-in and create a desktop shortcut.
 4. Open Aeris and select a fan mode. Closing the window keeps it in the tray; with the service installed, **Exit** closes the interface while cooling continues. Choose **Off / BIOS** to stop custom fan control.

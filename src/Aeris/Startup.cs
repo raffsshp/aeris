@@ -10,7 +10,7 @@ public static class Startup {
     <?xml version="1.0" encoding="UTF-16"?>
     <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
       <RegistrationInfo><Description>Aeris • personal thermal control</Description></RegistrationInfo>
-      <Triggers><LogonTrigger><Enabled>true</Enabled><UserId>{SecurityElement.Escape(sid)}</UserId><Delay>PT10S</Delay></LogonTrigger></Triggers>
+      <Triggers><LogonTrigger><Enabled>true</Enabled><UserId>{SecurityElement.Escape(sid)}</UserId><Delay>PT0S</Delay></LogonTrigger></Triggers>
       <Principals><Principal id="User"><UserId>{SecurityElement.Escape(sid)}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>HighestAvailable</RunLevel></Principal></Principals>
       <Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><Enabled>true</Enabled></Settings>
       <Actions Context="User"><Exec><Command>{SecurityElement.Escape(exe)}</Command><Arguments>--tray</Arguments><WorkingDirectory>{SecurityElement.Escape(System.IO.Path.GetDirectoryName(exe))}</WorkingDirectory></Exec></Actions>

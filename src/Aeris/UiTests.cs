@@ -16,6 +16,28 @@ public static class UiTests {
         var checks=new[]{new{name="Tray startup does not require a loaded window",passed=!window.IsVisible},new{name="Saved Max mode is applied while the window is hidden",passed=controller.Mode==ThermalMode.Max && controller.Active && controller.AppliedBoost==100}};
         int failed=checks.Count(c=>!c.passed);Storage.Write(System.IO.Path.GetFullPath(output),new{passed=checks.Length-failed,failed,tests=checks});return failed==0?0:1;
     }
+    internal static async Task<int> RunService(MainWindow window,string output){
+        var checks=new List<object>();int failures=0;
+        T Field<T>(string name)=>(T)typeof(MainWindow).GetField(name,BindingFlags.Instance|BindingFlags.NonPublic|BindingFlags.Public)!.GetValue(window)!;
+        void Check(string name,bool ok){checks.Add(new{name,passed=ok});if(!ok)failures++;}
+        ServiceState State()=>Field<ServiceState>("serviceState");
+        try{
+            await Task.Delay(700);Check("Service-backed window selects the shared saved mode",State().Configuration.Mode==ThermalMode.Auto && State().AppliedBoost==4);
+            Field<ComboBox>("RiseSetting").SelectedValue="500";await Task.Delay(500);
+            Check("Response settings cross the service boundary without UI thread access",State().Configuration.Response.RiseDelayMs==500);
+            var timer=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromMilliseconds(120)};
+            timer.Tick+=(_,_)=>{var dialog=System.Windows.Application.Current.Windows.OfType<CurveEditorWindow>().SingleOrDefault();if(dialog is null)return;timer.Stop();var rows=(List<(TextBox Temperature,TextBox Demand)>)typeof(CurveEditorWindow).GetField("autoRows",BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(dialog)!;rows[5].Demand.Text="35";dialog.ApplyButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));};
+            timer.Start();Field<Button>("EditCurvesButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(500);
+            Check("Settings applies and persists the edited boost through the service",State().Configuration.Curves.Auto.Points[5].Demand==35 && State().Configuration.Mode==ThermalMode.Auto);
+            var toggle=Field<CheckBox>("GpuToggle");toggle.IsChecked=false;toggle.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));await Task.Delay(500);
+            Check("RTX preference updates the service without changing mode",!State().Configuration.DetectRtx && State().Configuration.Mode==ThermalMode.Auto);
+            var prior=State();typeof(MainWindow).GetField("serviceState",BindingFlags.NonPublic|BindingFlags.Instance)!.SetValue(window,prior with{Mode=ThermalMode.Firmware,Active=false,Error="Simulated BIOS fallback"});typeof(MainWindow).GetMethod("RefreshMode",BindingFlags.NonPublic|BindingFlags.Instance)!.Invoke(window,null);
+            Check("BIOS fallback keeps the user's mode highlighted",Field<TextBlock>("ModeDescription").Text.Contains("Auto is selected") && ((SolidColorBrush)Field<Button>("CurveButton").Background).Color==((SolidColorBrush)window.FindResource("Mint")).Color);
+            Field<Button>("TurboButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(500);
+            Check("Explicit service mode selection is remembered",State().Configuration.Mode==ThermalMode.Turbo && Field<AppPreferences>("preferences").LastMode==ThermalMode.Turbo);
+        }catch(Exception error){failures++;checks.Add(new{name="Service-backed UI",passed=false,error=error.ToString()});}
+        Storage.Write(System.IO.Path.GetFullPath(output),new{passed=checks.Count-failures,failed=failures,tests=checks,hardware="simulated service"});return failures==0?0:1;
+    }
     [DllImport("user32.dll",EntryPoint="SendMessageW")] private static extern IntPtr SendMessage(IntPtr window,uint message,IntPtr wParam,IntPtr lParam);
     private static System.Collections.Generic.IEnumerable<DependencyObject> Descendants(DependencyObject root){for(int i=0;i<VisualTreeHelper.GetChildrenCount(root);i++){var child=VisualTreeHelper.GetChild(root,i);yield return child;foreach(var nested in Descendants(child))yield return nested;}}
     private static int HitTest(Window window,Point screen) {
@@ -52,20 +74,20 @@ public static class UiTests {
             Check("Max drives both simulated fans",Field<ThermalController>("controller").Mode==ThermalMode.Boost && Field<DemoHardware>("hardware").Boosts[50]==100 && Field<DemoHardware>("hardware").Boosts[51]==100);
             await Click("CurveButton");
             await Task.Delay(2300);
-            Check("Auto applies linked fan demand",Field<ThermalController>("controller").Mode==ThermalMode.Curve && Field<DemoHardware>("hardware").Boosts[50]==46);
+            Check("Auto applies linked fan demand",Field<ThermalController>("controller").Mode==ThermalMode.Curve && Field<DemoHardware>("hardware").Boosts[50]==4);
             await Click("TurboButton");await Task.Delay(2300);
-            Check("Proportional Turbo mode is available",Field<ThermalController>("controller").Mode==ThermalMode.Turbo && Field<DemoHardware>("hardware").Boosts[50]==56);
+            Check("Proportional Turbo mode is available",Field<ThermalController>("controller").Mode==ThermalMode.Turbo && Field<DemoHardware>("hardware").Boosts[50]==8);
             var editor=new CurveEditorWindow(window,ThermalSettings.Default);editor.Show();await Task.Delay(100);editor.UpdateLayout();
-            Check("Curve editor opens valid drafts without applying them",editor.ReadSettings().Auto.Points.Length==6 && editor.ReadSettings().TurboMaximumAt==75 && Field<ThermalController>("controller").Mode==ThermalMode.Turbo);
+            Check("Curve editor opens valid drafts without applying them",editor.ReadSettings().Auto.Points.Length==8 && editor.ReadSettings().TurboMaximumAt==75 && Field<ThermalController>("controller").Mode==ThermalMode.Turbo);
             var bitmap=new System.Windows.Media.Imaging.RenderTargetBitmap((int)editor.ActualWidth,(int)editor.ActualHeight,96,96,PixelFormats.Pbgra32);bitmap.Render(editor);var encoder=new System.Windows.Media.Imaging.PngBitmapEncoder();encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));using(var stream=System.IO.File.Create(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(output)!,"aeris-curves-preview.png")))encoder.Save(stream);editor.Close();
             var editTimer=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromMilliseconds(120)};
-            editTimer.Tick+=(_,_)=>{var dialog=System.Windows.Application.Current.Windows.OfType<CurveEditorWindow>().SingleOrDefault();if(dialog is null)return;editTimer.Stop();var rows=(List<(TextBox Temperature,TextBox Demand)>)typeof(CurveEditorWindow).GetField("autoRows",BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(dialog)!;rows[0].Demand.Text="35";dialog.ApplyButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));};
+            editTimer.Tick+=(_,_)=>{var dialog=System.Windows.Application.Current.Windows.OfType<CurveEditorWindow>().SingleOrDefault();if(dialog is null)return;editTimer.Stop();var rows=(List<(TextBox Temperature,TextBox Demand)>)typeof(CurveEditorWindow).GetField("autoRows",BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(dialog)!;rows[5].Demand.Text="35";dialog.ApplyButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));};
             editTimer.Start();await Click("EditCurvesButton");
-            Check("Applying curves updates settings without changing the active mode",Field<ThermalSettings>("curves").Auto.Points[0].Demand==35 && Field<ThermalController>("controller").Mode==ThermalMode.Turbo);
+            Check("Applying curves updates settings without changing the active mode",Field<ThermalSettings>("curves").Auto.Points[5].Demand==35 && Field<ThermalController>("controller").Mode==ThermalMode.Turbo);
             await Click("FirmwareButton");
             Check("BIOS mode restores profile and boosts",Field<DemoHardware>("hardware").Profile==160 && Field<DemoHardware>("hardware").Boosts[50]==0 && !Field<ThermalController>("controller").Active);
             Field<DemoHardware>("hardware").Profile=171;await Task.Delay(650);
-            Check("G key highlights Max without remapping F9",Field<TextBlock>("ModeDescription").Text.Contains("G/F9") && ((SolidColorBrush)Field<Button>("BoostButton").Background).Color==((SolidColorBrush)window.FindResource("Mint")).Color);
+            Check("External Game Shift does not replace the selected BIOS mode",Field<TextBlock>("ModeDescription").Text.Contains("G/F9") && ((SolidColorBrush)Field<Button>("FirmwareButton").Background).Color==((SolidColorBrush)window.FindResource("Mint")).Color);
             Field<DemoHardware>("hardware").Profile=160;await Task.Delay(650);
             var toggle=Field<CheckBox>("GpuToggle");toggle.IsChecked=false;toggle.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
             await Task.Delay(2300);
@@ -98,8 +120,8 @@ public static class UiTests {
             window.Width=originalWidth;window.Height=originalHeight;
             await Click("CurveButton");Check("Explicit fan selection updates the saved preference",Field<AppPreferences>("preferences").LastMode==ThermalMode.Auto);
             var select=typeof(MainWindow).GetMethod("SelectMode",BindingFlags.NonPublic|BindingFlags.Instance)!;
-            await (Task)select.Invoke(window,new object[]{ThermalMode.Firmware,false})!;
-            Check("Temporary BIOS fallback preserves the selected mode",Field<AppPreferences>("preferences").LastMode==ThermalMode.Auto && Field<ThermalController>("controller").Mode==ThermalMode.Firmware);
+            typeof(MainWindow).GetMethod("OnPowerMode",BindingFlags.NonPublic|BindingFlags.Instance)!.Invoke(window,new object[]{window,new Microsoft.Win32.PowerModeChangedEventArgs(Microsoft.Win32.PowerModes.Suspend)});await Task.Delay(150);typeof(MainWindow).GetMethod("RefreshMode",BindingFlags.NonPublic|BindingFlags.Instance)!.Invoke(window,null);
+            Check("Temporary BIOS fallback preserves the selected mode",Field<AppPreferences>("preferences").LastMode==ThermalMode.Auto && Field<ThermalController>("controller").Mode==ThermalMode.Auto && !Field<ThermalController>("controller").Active);
             await Click("FirmwareButton");Check("Explicit BIOS selection is remembered",Field<AppPreferences>("preferences").LastMode==ThermalMode.Firmware);
             tabs.SelectedIndex=1;await Task.Delay(300);
             var lighting=Field<KeyboardPanel>("LightingPanel");

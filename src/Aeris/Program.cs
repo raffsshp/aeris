@@ -13,6 +13,7 @@ using System.Windows.Threading;
 namespace Aeris;
 
 public static class Program {
+    internal static string Version=>typeof(Program).Assembly.GetName().Version!.ToString(3);
     [STAThread]
     public static int Main(string[] args) {
         try {
@@ -72,7 +73,7 @@ public static class Program {
                 }
                 return 0;
             }
-            bool demo=args.Contains("--demo") || args.Contains("--preview") || args.Contains("--ui-self-test") || args.Contains("--startup-self-test");
+            bool demo=args.Contains("--demo") || args.Contains("--preview") || args.Contains("--ui-self-test") || args.Contains("--startup-self-test") || args.Contains("--service-ui-self-test");
             if(!demo && !IsAdministrator()) {
                 var start=new ProcessStartInfo(Environment.ProcessPath!) {UseShellExecute=true,Verb="runas"};
                 foreach(string arg in args) start.ArgumentList.Add(arg);
@@ -80,6 +81,7 @@ public static class Program {
             }
             if(args.Length==2 && args[0]=="--fan-capabilities-probe"){using var hardware=new WmiHardware();Storage.Write(Path.GetFullPath(args[1]),hardware.DescribeCapabilities());return 0;}
             if(args.Length==2 && args[0]=="--service-integration-test")return ServiceIntegrationTests.Run(args[1]);
+            if(args.Length==2 && args[0]=="--service-state"){Storage.Write(Path.GetFullPath(args[1]),new{ClientVersion="1.6.0",State=ServiceClient.Send(),TrayStartupEnabled=Startup.Enabled});return 0;}
             string suffix=WindowsIdentity.GetCurrent().User!.Value+(demo?".Demo":"");
             if((args.Contains("--replace-running") || args.Contains("--fan-hardware-probe")) && !demo) {
                 var close=new ProcessStartInfo(Environment.ProcessPath!){UseShellExecute=false,CreateNoWindow=true};close.ArgumentList.Add("--quit-wait");
@@ -91,16 +93,20 @@ public static class Program {
             using var quit=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\Aeris.Quit."+suffix);
             if(!first){show.Set();return 0;}
             if(args.Length==2 && args[0]=="--fan-hardware-probe"){using var owner=ThermalOwnership.Acquire();try{return FanHardwareProbe.Run(Path.GetFullPath(args[1]));}finally{owner.ReleaseMutex();}}
-            if(!demo)Storage.Log($"Aeris 1.5.0 started: {Environment.ProcessPath}");
+            if(!demo)Storage.Log($"Aeris 1.6.0 started: {Environment.ProcessPath}");
             var app=new System.Windows.Application {ShutdownMode=ShutdownMode.OnExplicitShutdown};
             app.DispatcherUnhandledException+=(_,e)=>{Storage.Log(e.Exception.ToString());System.Windows.MessageBox.Show(e.Exception.Message,"Aeris");e.Handled=true;};
-            var window=new MainWindow(demo,show,quit,args.Contains("--startup-self-test")?new AppPreferences(ThermalMode.Max):null);
+            using var testService=args.Contains("--service-ui-self-test")?new ServiceEngine(new DemoHardware(),new(ThermalMode.Auto,true,new(),ThermalSettings.Default),_=>{},true):null;
+            Func<ServiceConfiguration?,System.Threading.Tasks.Task<ServiceState>>? testTransport=testService is null?null:configuration=>System.Threading.Tasks.Task.Run(()=>{lock(testService){if(configuration is not null)testService.Configure(configuration);testService.Step();return testService.State;}});
+            var window=new MainWindow(demo,show,quit,args.Contains("--startup-self-test")?new AppPreferences(ThermalMode.Max):null,testTransport);
             if(args.Contains("--keyboard"))window.MainTabs.SelectedIndex=1;
             app.MainWindow=window;
             if(args.Contains("--light"))ThemePalette.Apply(window,AppTheme.Light);
             if(args.Contains("--dark"))ThemePalette.Apply(window,AppTheme.Dark);
             int testExit=0;
-            if(args.Contains("--startup-self-test")) {
+            if(args.Contains("--service-ui-self-test")){
+                window.Loaded+=async(_,_)=>{testExit=await UiTests.RunService(window,args[Array.IndexOf(args,"--service-ui-self-test")+1]);window.Exit();};window.Show();
+            } else if(args.Contains("--startup-self-test")) {
                 var timer=new DispatcherTimer{Interval=TimeSpan.FromSeconds(1)};
                 timer.Tick+=(_,_)=>{timer.Stop();testExit=UiTests.RunHiddenStartup(window,args[Array.IndexOf(args,"--startup-self-test")+1]);window.Exit();};timer.Start();
             } else if(args.Contains("--ui-self-test")) {

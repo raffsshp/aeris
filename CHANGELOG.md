@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.6.0 preview — 2026-12-03
+
+- Made the selected fan mode independent of actual firmware state: baseline, protection and external Game Shift no longer silently select another mode.
+- Changed curves to firmware boost 0–100, with zero restoring the captured automatic profile after the fall delay. Curves may end below 100.
+- Added Auto defaults with zero boost at 30/40/50 °C and boost 30 at 80 °C. Older factory defaults migrate; customized points are preserved.
+- Kept native Game Shift maximum for Max and the separate Turbo threshold.
+- Made protection warnings persist until explicit retry while retaining the selected mode.
+- Fixed UI-thread access when applying curves and response settings through the service, and queued mode clicks instead of silently dropping busy requests.
+- Removed the artificial tray startup delay; the automatic fan service and sign-in tray remain separate.
+- Added regression tests for zero boost, protection, external overrides, migration and the service-backed interface.
+
+
 ## 1.5.0 preview — 2026-12-02
 
 - Fixed the Auto layout to fit all fan modes without scrollbars at the minimum supported window size.

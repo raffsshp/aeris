@@ -15,7 +15,7 @@ public record ServiceConfiguration(ThermalMode Mode,bool DetectRtx,ResponseSetti
     public static ServiceConfiguration Default=>new(ThermalMode.Firmware,true,new(),ThermalSettings.Default);
     public ServiceConfiguration Validated(){if(!Enum.IsDefined(Mode))throw new ArgumentException("Unknown fan mode.");return this with{Response=Response.Checked(),Curves=Curves.Validated()};}
 }
-public record ServiceState(Snapshot? Sample,ThermalMode Mode,bool Active,bool NativeMaximum,int? AppliedBoost,ServiceConfiguration Configuration,string? Error);
+public record ServiceState(Snapshot? Sample,ThermalMode Mode,bool Active,bool NativeMaximum,int? AppliedBoost,ServiceConfiguration Configuration,string? Error,bool ExternalOverride=false);
 internal record ServiceRequest(string Operation,ServiceConfiguration? Configuration=null);
 internal static class ThermalOwnership {
     internal static Mutex Acquire(){var mutex=new Mutex(false,@"Global\Aeris.ThermalOwner");try{try{if(!mutex.WaitOne(0))throw new InvalidOperationException("Another Aeris fan controller is running. Close it before starting this controller.");}catch(AbandonedMutexException){}return mutex;}catch{mutex.Dispose();throw;}}
@@ -27,20 +27,20 @@ internal sealed class ServiceEngine : IDisposable {
     private readonly Action<ServiceConfiguration> save;
     private bool pending=true,started,suspended;
     internal ServiceState State {get;private set;}
-    internal ServiceEngine(IThermalHardware hardware,ServiceConfiguration config,Action<ServiceConfiguration> save,bool demo=false){this.hardware=hardware;this.save=save;recovery=new(demo);controller=new(hardware,recovery.Arm,recovery.Pulse);State=new(null,ThermalMode.Firmware,false,false,null,config.Validated(),null);}
-    internal void Configure(ServiceConfiguration config){config=config.Validated();save(config);State=State with{Configuration=config};pending=true;}
-    internal void Suspend(){controller.Emergency();suspended=true;State=State with{Mode=ThermalMode.Firmware,Active=controller.Active,NativeMaximum=false,AppliedBoost=null};}
+    internal ServiceEngine(IThermalHardware hardware,ServiceConfiguration config,Action<ServiceConfiguration> save,bool demo=false){this.hardware=hardware;this.save=save;recovery=new(demo);controller=new(hardware,recovery.Arm,recovery.Pulse);State=new(null,config.Mode,false,false,null,config.Validated(),null);}
+    internal void Configure(ServiceConfiguration config){config=config.Validated();save(config);State=State with{Configuration=config,Mode=config.Mode};pending=true;}
+    internal void Suspend(){controller.Emergency();suspended=true;State=State with{Mode=State.Configuration.Mode,Active=controller.Active,NativeMaximum=false,AppliedBoost=null,ExternalOverride=false};}
     internal void Resume(){suspended=false;pending=true;}
     internal void Step(){
         if(suspended)return;
         try{
             var config=State.Configuration;
-            if(controller.Active && recovery.WasRestored){controller.Emergency();pending=false;started=true;throw new InvalidOperationException("Recovery restored BIOS control. Select a mode to resume.");}
+            if(controller.Active && recovery.WasRestored){controller.Pause("Independent recovery restored BIOS control. Select your mode again to resume boost.");pending=false;started=true;throw new InvalidOperationException("Recovery restored BIOS control. Select a mode to resume.");}
             var sample=hardware.Read(config.DetectRtx);
             if(pending || !started){controller.Configure(config.Response);controller.ConfigureCurves(config.Curves);controller.Select(config.Mode);pending=false;started=true;}
             controller.Tick(sample,config.DetectRtx);
-            State=new(sample,controller.Mode,controller.Active,controller.NativeMaximum,controller.AppliedBoost,config,null);
-        }catch(Exception e){try{controller.Emergency();}catch(Exception restore){Storage.Log(restore.ToString());}State=State with{Sample=null,Mode=ThermalMode.Firmware,Active=controller.Active,NativeMaximum=false,AppliedBoost=null,Error=e.Message};Storage.Log("Thermal service: "+e.Message);}
+            State=new(sample,controller.Mode,controller.Active,controller.NativeMaximum,controller.AppliedBoost,config,controller.FaultReason,controller.ExternalOverride);
+        }catch(Exception e){try{controller.Pause(e.Message);}catch(Exception restore){Storage.Log(restore.ToString());}State=State with{Sample=null,Mode=State.Configuration.Mode,Active=controller.Active,NativeMaximum=false,AppliedBoost=null,Error=e.Message,ExternalOverride=false};Storage.Log("Thermal service: "+e.Message);}
     }
     public void Dispose(){try{controller.Emergency();}finally{hardware.Dispose();}}
 }

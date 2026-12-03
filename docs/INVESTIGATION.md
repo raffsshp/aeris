@@ -62,3 +62,15 @@ Fan mode, theme and RTX preference are persisted. Temporary thermal fallback doe
 AerisThermal is an optional automatic LocalSystem Windows service depending on Winmgmt. It owns a global thermal mutex, shared validated configuration, protected local IPC, the existing thermal controller and independent recovery. It waits for hardware readiness, latches BIOS fallback after a runtime control failure, and restores on service stop, shutdown and suspend. Resume reapplies the saved mode. The elevated interface becomes a client when the service is installed and does not silently take direct hardware ownership if the service is offline.
 
 A candidate was installed successfully as Automatic/LocalSystem and observed running in session zero. A non-elevated IPC connection was denied as expected. The elevated live hardware/IPC/restart test was cancelled at the UAC prompt and was not completed. A full boot before sign-in has not been tested; verify it after a manual restart. Simulated controller, persistence, sleep/resume, theme and layout tests are separate from that remaining hardware validation.
+
+## 1.6.0 boost and persistent selection
+
+The firmware interface accepts fan boost values independently of measured RPM. AlienFX documents boost above the BIOS level and requires manual power mode for writes. Dell also documents differences between requested offset and displayed speed, but that article lists newer models and is not a G15 5525 calibration. No linear boost-to-RPM conversion is claimed here.
+
+Zero curve output restores the captured automatic profile rather than writing manual zero. The selected mode stays Auto/Turbo while BIOS baseline cooling is active. Positive output arms recovery, preloads boost and enters manual profile 0. The final curve value is retained above its final temperature; a final boost of 100 is no longer required. Native Game Shift remains the Max path and the separate Turbo maximum action.
+
+Mode selection is independent of baseline, external Game Shift and protection state. Faults preserve the mode and latch a warning until explicit retry. External Game Shift retains priority temporarily and returns to the selected curve when released. Settings and response writes now capture all WPF values on the UI thread before invoking the service transport. Mode clicks wait for the I/O lock instead of being discarded during polling.
+
+Sources: [AlienFX CLI](https://github.com/T-Troll/alien-tools/blob/master/Doc/alienfan-cli.md?plain=1), [AlienFX fan GUI](https://github.com/T-Troll/alien-tools/blob/master/Doc/alienfan-gui.md?plain=1), [Dell offset explanation](https://www.dell.com/support/kbdoc/en-ms/000221917/fan-speed-offset-configuration-on-performance-page-in-alienware-command-center).
+
+Validation: 160 application checks passed, including six simulated service-backed UI checks. The isolated installer verified 256 files, passed 81 installed core checks and uninstalled while preserving the Start menu shortcut. The 1.6.0 production upgrade is awaiting Windows UAC approval; a complete reboot test remains pending.

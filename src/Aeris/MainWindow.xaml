@@ -51,7 +51,7 @@
      </Border>
     </Grid>
     <Border Grid.Column="2" Background="{DynamicResource SurfaceBrush}" CornerRadius="14" Padding="18,16"><Grid x:Name="AirflowContent">
-     <StackPanel><TextBlock Text="Airflow" FontSize="20" FontWeight="SemiBold"/><TextBlock Text="TWO FANS · ONE DEMAND" FontSize="9" Foreground="{DynamicResource Mint}" Margin="0,6,0,14"/>
+     <StackPanel><TextBlock Text="Airflow" FontSize="20" FontWeight="SemiBold"/><TextBlock Text="TWO FANS · SHARED BOOST" FontSize="9" Foreground="{DynamicResource Mint}" Margin="0,6,0,14"/>
       <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="9"/><ColumnDefinition/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition/><RowDefinition Height="9"/><RowDefinition/></Grid.RowDefinitions>
        <Button x:Name="FirmwareButton" Content="Off · BIOS" Click="FirmwareClick"/>
        <Button x:Name="CurveButton" Grid.Column="2" Content="Auto" Click="CurveClick"/>
@@ -62,7 +62,7 @@
       <TextBlock x:Name="CurveSummary" Visibility="Collapsed" Foreground="{DynamicResource Mint}" FontSize="10" TextWrapping="Wrap" Margin="0,10,0,8"/><Button x:Name="EditCurvesButton" Content="Settings" Click="EditCurvesClick"/>
       <Border Height="1" Background="{DynamicResource BorderBrush}" Margin="0,12,0,12"/>
       <CheckBox x:Name="GpuToggle" Content="Include RTX temperature" IsChecked="True" Click="GpuChanged"/><TextBlock Text="Reading the RTX may keep it awake in Optimus mode." TextWrapping="Wrap" Foreground="{DynamicResource Muted}" FontSize="10" Margin="21,6,0,12"/>
-      <TextBlock Text="FAN RESPONSE" Foreground="{DynamicResource Muted}" FontSize="9" Margin="0,0,0,8" ToolTip="Physical acceleration depends on the firmware. These settings control when demand is sent."/>
+      <TextBlock Text="FAN RESPONSE" Foreground="{DynamicResource Muted}" FontSize="9" Margin="0,0,0,8" ToolTip="Physical acceleration depends on the firmware. These settings control when boost is sent."/>
       <Grid Margin="0,0,0,7"><Grid.ColumnDefinitions><ColumnDefinition Width="62"/><ColumnDefinition/></Grid.ColumnDefinitions><TextBlock Text="Ramp up" FontSize="11" VerticalAlignment="Center" Foreground="{DynamicResource Muted}"/><ComboBox Grid.Column="1" x:Name="RiseSetting" SelectedValuePath="Tag" SelectionChanged="ResponseChanged"><ComboBoxItem Content="Immediate" Tag="0"/><ComboBoxItem Content="After 0.5 s" Tag="500"/><ComboBoxItem Content="After 1 s" Tag="1000"/><ComboBoxItem Content="After 2 s" Tag="2000"/></ComboBox></Grid>
       <Grid Margin="0,0,0,7"><Grid.ColumnDefinitions><ColumnDefinition Width="62"/><ColumnDefinition/></Grid.ColumnDefinitions><TextBlock Text="Ramp down" FontSize="11" VerticalAlignment="Center" Foreground="{DynamicResource Muted}"/><ComboBox Grid.Column="1" x:Name="FallSetting" SelectedValuePath="Tag" SelectionChanged="ResponseChanged"><ComboBoxItem Content="No delay" Tag="0"/><ComboBoxItem Content="After 2 s" Tag="2000"/><ComboBoxItem Content="After 5 s" Tag="5000"/><ComboBoxItem Content="After 10 s" Tag="10000"/></ComboBox></Grid>
       <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="62"/><ColumnDefinition/></Grid.ColumnDefinitions><TextBlock Text="Sensors" FontSize="11" VerticalAlignment="Center" Foreground="{DynamicResource Muted}"/><ComboBox Grid.Column="1" x:Name="PollSetting" SelectedValuePath="Tag" SelectionChanged="ResponseChanged"><ComboBoxItem Content="250 ms" Tag="250"/><ComboBoxItem Content="500 ms" Tag="500"/><ComboBoxItem Content="1 second" Tag="1000"/><ComboBoxItem Content="2 seconds" Tag="2000"/></ComboBox></Grid>
@@ -71,7 +71,7 @@
    </Grid>
    </TabItem><TabItem Header="Keyboard"><local:KeyboardPanel x:Name="LightingPanel"/></TabItem></TabControl>
    <Grid Grid.Row="3" VerticalAlignment="Bottom"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-    <StackPanel><TextBlock x:Name="StatusText" Text="Preparing sensors…" FontSize="10" Foreground="{DynamicResource Muted}"/><TextBlock x:Name="NoticeText" Text="Aeris 1.5.0 · Dell G15 5525" FontSize="9" Foreground="{DynamicResource Muted}" Margin="0,4,0,0"/></StackPanel>
+    <StackPanel><TextBlock x:Name="StatusText" Text="Preparing sensors…" FontSize="10" Foreground="{DynamicResource Muted}"/><TextBlock x:Name="NoticeText" Text="Aeris 1.6.0 · Dell G15 5525" FontSize="9" Foreground="{DynamicResource Muted}" Margin="0,4,0,0"/></StackPanel>
     <CheckBox Grid.Column="1" x:Name="StartupToggle" Content="Start with Windows" Click="StartupChanged" VerticalAlignment="Center" Margin="10,0,20,0"/><Button Grid.Column="2" Content="Exit" Click="ExitClick" Background="Transparent" Foreground="{DynamicResource Muted}" Padding="10,8"/>
    </Grid>
   </Grid>
