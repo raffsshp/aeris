@@ -8,7 +8,7 @@ A lightweight Windows 11 utility for fan control and four-zone keyboard lighting
 
 [**Download the Windows installer**](https://github.com/raffsshp/aeris/releases/download/v1.6.0/Aeris-Setup-1.6.0-x64.exe) · [SHA-256 checksum](https://github.com/raffsshp/aeris/releases/download/v1.6.0/SHA256SUMS.txt) · [GitHub release](https://github.com/raffsshp/aeris/releases/tag/v1.6.0) · [Build instructions](docs/BUILD.md)
 
-The installer includes the .NET runtime, an optional automatic fan service and the sign-in tray interface. See [what changed in 1.6.0](CHANGELOG.md#160-preview--2026-12-03).
+The installer includes the .NET runtime, an optional automatic fan service and the sign-in tray interface. See [what changed in 1.6.0](CHANGELOG.md#160--2026-12-03).
 
 ![Thermal dashboard](docs/images/thermal.png)
 
