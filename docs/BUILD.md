@@ -16,10 +16,10 @@ From the repository root:
 
 The script reads the project version, regenerates branding, publishes a self-contained win-x64 application, copies runtime license notices, runs application tests, compiles the English installer and writes checksums.
 
-Outputs for 1.6.0:
+Outputs for 1.6.1:
 
-- `dist/Aeris-1.6.0/`: self-contained application.
-- `dist/Aeris-Setup-1.6.0-x64.exe`: installer.
+- `dist/Aeris-1.6.1/`: self-contained application.
+- `dist/Aeris-Setup-1.6.1-x64.exe`: installer.
 - `dist/SHA256SUMS.txt`: installer checksum.
 
 Use `-SkipTests` only when packaging an already-validated build. Interactive UI tests require an available Windows desktop.
@@ -27,7 +27,7 @@ Use `-SkipTests` only when packaging an already-validated build. Interactive UI 
 Application-only build:
 
 ```powershell
-dotnet publish src/Aeris/Aeris.csproj -c Release -r win-x64 --self-contained true -o dist/Aeris-1.6.0
+dotnet publish src/Aeris/Aeris.csproj -c Release -r win-x64 --self-contained true -o dist/Aeris-1.6.1
 ```
 
 `./scripts/Start-Aeris.ps1` launches the current release and gracefully replaces an older instance.
@@ -35,7 +35,7 @@ dotnet publish src/Aeris/Aeris.csproj -c Release -r win-x64 --self-contained tru
 ## Application tests
 
 ```powershell
-./tests/Test-Aeris.ps1 -ExecutablePath ./dist/Aeris-1.6.0/Aeris.exe
+./tests/Test-Aeris.ps1 -ExecutablePath ./dist/Aeris-1.6.1/Aeris.exe
 ```
 
 This runs domain tests, WPF UI tests, independent recovery and tray/single-instance/shutdown checks using simulated hardware and a separate demo instance namespace. It does not change live cooling or lighting.
@@ -43,7 +43,7 @@ This runs domain tests, WPF UI tests, independent recovery and tray/single-insta
 Core tests on a Windows build agent:
 
 ```powershell
-$process = Start-Process ./dist/Aeris-1.6.0/Aeris.exe -ArgumentList '--self-test diagnostics/core.json' -Wait -PassThru
+$process = Start-Process ./dist/Aeris-1.6.1/Aeris.exe -ArgumentList '--self-test diagnostics/core.json' -Wait -PassThru
 if ($process.ExitCode -ne 0) { throw 'Core tests failed.' }
 ```
 
@@ -102,3 +102,13 @@ Service state can be collected without changing cooling:
 ```
 
 Application tests also run a simulated service-backed window to exercise Settings, response controls, RTX selection and fallback highlighting across the asynchronous transport boundary. The normal hardware-free test suite does not connect to the installed fan service.
+
+To record native Game Shift under a running game, from an elevated shell:
+
+```powershell
+& 'C:\Program Files\Aeris\Aeris.exe' --service-native-probe "$PWD\diagnostics\native-sustain.json"
+```
+
+This opt-in hardware probe temporarily selects Max for two minutes, records service state each second and restores the previous configuration. It stops if a control fault occurs. If the user changes configuration while sampling, the probe yields and does not overwrite that change. It does not start or stop the game or change firmware limits.
+
+Visual/demo tests and previews are launched on a private Windows desktop. The normal desktop is never switched. This prevents diagnostic windows and tray icons from overlapping the production interface. The isolated UI integration test queries that private desktop to verify activation and shutdown rather than enumerating normal-desktop windows.

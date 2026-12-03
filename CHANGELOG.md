@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.6.1 — 2026-12-03
+
+- Fixed Windows file-sharing collisions between recovery-journal readers and atomic heartbeat updates that could pause fan boost during gaming.
+- Added unique temporary files, reader sharing compatible with atomic replacement, serialized in-process access and bounded retries for transient locks. Persistent failures still trigger protection.
+- Added concurrent storage regression tests and full exception/snapshot logging for thermal faults.
+- Enforced a machine-wide UI instance guard with legacy activation compatibility; normal shortcuts activate the existing interface.
+- Isolated automated visual tests on a private Windows desktop to avoid extra windows or tray icons during normal use.
+- Added an opt-in two-minute native Game Shift probe that records RPM, temperatures and profile, then restores the prior mode.
+
+
 ## 1.6.0 — 2026-12-03
 
 - Made the selected fan mode independent of actual firmware state: baseline, protection and external Game Shift no longer silently select another mode.

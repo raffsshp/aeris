@@ -1,7 +1,7 @@
 AERIS
 Your system. Cooler.
 
-Aeris 1.6.0 preview is a personal Windows 11 x64 utility for the Dell G15 5525.
+Aeris 1.6.1 is a personal Windows 11 x64 utility for the Dell G15 5525.
 The installer includes the .NET runtime; no separate runtime installation is required.
 
 FAN CONTROL
@@ -28,3 +28,9 @@ The application and installer do not have an Authenticode publisher signature. G
 
 PREVIEW VALIDATION
 The candidate service was installed as Automatic/LocalSystem and observed running in session zero. A full power-on before sign-in still requires a manual reboot check. The interface and simulated controller tests passed.
+
+RECOVERY FIX
+Recovery-state reads and atomic replacement now tolerate concurrent watchdog access and brief Windows sharing locks. Persistent storage or hardware failures still pause boost and leave a visible warning.
+
+SINGLE INTERFACE
+Only one production interface is allowed across versions and sessions. Reopening Aeris activates that interface. The fan service and recovery helper remain separate background processes. Automated visual tests run on a private desktop.

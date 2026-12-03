@@ -71,7 +71,7 @@
    </Grid>
    </TabItem><TabItem Header="Keyboard"><local:KeyboardPanel x:Name="LightingPanel"/></TabItem></TabControl>
    <Grid Grid.Row="3" VerticalAlignment="Bottom"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-    <StackPanel><TextBlock x:Name="StatusText" Text="Preparing sensors…" FontSize="10" Foreground="{DynamicResource Muted}"/><TextBlock x:Name="NoticeText" Text="Aeris 1.6.0 · Dell G15 5525" FontSize="9" Foreground="{DynamicResource Muted}" Margin="0,4,0,0"/></StackPanel>
+    <StackPanel><TextBlock x:Name="StatusText" Text="Preparing sensors…" FontSize="10" Foreground="{DynamicResource Muted}"/><TextBlock x:Name="NoticeText" Text="Aeris 1.6.1 · Dell G15 5525" FontSize="9" Foreground="{DynamicResource Muted}" Margin="0,4,0,0"/></StackPanel>
     <CheckBox Grid.Column="1" x:Name="StartupToggle" Content="Start with Windows" Click="StartupChanged" VerticalAlignment="Center" Margin="10,0,20,0"/><Button Grid.Column="2" Content="Exit" Click="ExitClick" Background="Transparent" Foreground="{DynamicResource Muted}" Padding="10,8"/>
    </Grid>
   </Grid>

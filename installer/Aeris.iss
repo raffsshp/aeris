@@ -1,5 +1,5 @@
 #ifndef AppVersion
-#define AppVersion "1.6.0"
+#define AppVersion "1.6.1"
 #endif
 [Setup]
 #ifdef InstallerVerification
@@ -58,8 +58,8 @@ Source: "..\dist\Aeris-{#AppVersion}\*"; DestDir: "{app}"; Excludes: "*.pdb"; Fl
 
 [Icons]
 #ifndef InstallerVerification
-Name: "{group}\Aeris"; Filename: "{app}\Aeris.exe"; Parameters: "--replace-running"
-Name: "{autodesktop}\Aeris"; Filename: "{app}\Aeris.exe"; Parameters: "--replace-running"; Tasks: desktopicon
+Name: "{group}\Aeris"; Filename: "{app}\Aeris.exe"
+Name: "{autodesktop}\Aeris"; Filename: "{app}\Aeris.exe"; Tasks: desktopicon
 #endif
 
 [Run]

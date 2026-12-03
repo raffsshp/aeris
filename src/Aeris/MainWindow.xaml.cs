@@ -23,6 +23,7 @@ public partial class MainWindow : Window {
     private readonly Forms.NotifyIcon tray;
     private readonly EventWaitHandle showSignal;
     private readonly EventWaitHandle quitSignal;
+    private readonly EventWaitHandle? globalShowSignal,globalQuitSignal;
     private readonly List<double?> history=new();
     private readonly bool demo;
     private bool quitting,initialized,startupModePending=true;
@@ -40,8 +41,8 @@ public partial class MainWindow : Window {
     private bool ExternalOverride=>serviceManaged?serviceState?.ExternalOverride==true:controller.ExternalOverride;
     private bool NativeMaximum=>serviceManaged?serviceState?.NativeMaximum==true:controller.NativeMaximum;
     private int? CurrentBoost=>serviceManaged?serviceState?.AppliedBoost:controller.AppliedBoost;
-    public MainWindow(bool demo,EventWaitHandle signal,EventWaitHandle quitSignal,AppPreferences? initialPreferences=null,Func<ServiceConfiguration?,Task<ServiceState>>? serviceTransport=null) {
-        this.demo=demo;showSignal=signal;this.quitSignal=quitSignal;
+    public MainWindow(bool demo,EventWaitHandle signal,EventWaitHandle quitSignal,AppPreferences? initialPreferences=null,Func<ServiceConfiguration?,Task<ServiceState>>? serviceTransport=null,EventWaitHandle? globalShow=null,EventWaitHandle? globalQuit=null) {
+        this.demo=demo;showSignal=signal;this.quitSignal=quitSignal;globalShowSignal=globalShow;globalQuitSignal=globalQuit;
         InitializeComponent();
         preferences=initialPreferences??(demo?new():AppPreferences.Load());
         this.serviceTransport=serviceTransport??(configuration=>Task.Run(()=>ServiceClient.Send(configuration)));
@@ -72,8 +73,8 @@ public partial class MainWindow : Window {
         if(demo)for(int i=0;i<60;i++)history.Add(49+Math.Sin(i/7.0)*3+i/12.0);
         timer=new DispatcherTimer {Interval=TimeSpan.FromMilliseconds(100)};
         timer.Tick+=async(_,_)=>{
-            if(quitSignal.WaitOne(0)){await ExitAsync();return;}
-            if(showSignal.WaitOne(0))ShowWindow();
+            if(quitSignal.WaitOne(0) || globalQuitSignal?.WaitOne(0)==true){await ExitAsync();return;}
+            if(showSignal.WaitOne(0) || globalShowSignal?.WaitOne(0)==true)ShowWindow();
             if(latest is not null && DateTimeOffset.Now-latest.At>TimeSpan.FromSeconds(10))Unavailable("Stale readings · waiting for an update");
             if((DateTimeOffset.Now-lastPoll).TotalMilliseconds>=response.PollIntervalMs)await Poll();
         };

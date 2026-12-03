@@ -12,6 +12,12 @@ public static class SelfTests {
         void Assert(bool condition,string detail="Assertion failed"){if(!condition)throw new Exception(detail);}
         void Test(string name,Action action){try{action();results.Add(new{name,passed=true,error=(string?)null});}catch(Exception e){failed++;results.Add(new{name,passed=false,error=e.Message});}}
         void Reject(Action action){bool rejected=false;try{action();}catch{rejected=true;}Assert(rejected,"The invalid operation was accepted");}
+        StorageTests.Run(Test,Assert);
+        Test("UI instance guard admits one owner and activates followers",()=>{
+            string name=@"Global\Aeris.Test.Instance."+Guid.NewGuid().ToString("N");
+            using(var owner=new UiInstanceGuard(name)){Assert(owner.First);System.Threading.Tasks.Task.Run(()=>{using var follower=new UiInstanceGuard(name);Assert(!follower.First);}).GetAwaiter().GetResult();}
+            System.Threading.Tasks.Task.Run(()=>{using var next=new UiInstanceGuard(name);Assert(next.First);}).GetAwaiter().GetResult();
+        });
         Test("Preferences survive a restart for every fan and theme mode",()=>{
             var path=Path.Combine(Path.GetTempPath(),"aeris-preferences-"+Guid.NewGuid().ToString("N"),"preferences.json");
             try{foreach(var mode in new[]{ThermalMode.Firmware,ThermalMode.Auto,ThermalMode.Turbo,ThermalMode.Max})foreach(var theme in new[]{AppTheme.System,AppTheme.Light,AppTheme.Dark}){var expected=new AppPreferences(mode,theme,false);expected.Save(path);Assert(AppPreferences.Load(path)==expected);}}

@@ -38,18 +38,29 @@ if($p.ExitCode -ne 0 -or -not(Test-Path -LiteralPath $preview)){throw 'Could not
 Write-Output "Preview: $preview"
 $start=New-Object Diagnostics.ProcessStartInfo
 $start.FileName=$exe;$start.Arguments='--demo --tray';$start.UseShellExecute=$false;$start.CreateNoWindow=$true
+function Get-DemoWindowState {
+    $path=Join-Path $outputDirectory 'aeris-demo-window-state.json'
+    $probe=[Diagnostics.ProcessStartInfo]::new($exe)
+    $probe.UseShellExecute=$false;$probe.CreateNoWindow=$true
+    foreach($arg in @('--demo','--ui-state',$path)){$probe.ArgumentList.Add($arg)}
+    $child=[Diagnostics.Process]::Start($probe)
+    try{if(-not $child.WaitForExit(5000) -or $child.ExitCode -ne 0){throw 'Could not query the private test desktop.'}}finally{$child.Dispose()}
+    Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
+}
 $running=[Diagnostics.Process]::Start($start)
 try {
     Start-Sleep -Seconds 2
     $running.Refresh()
-    if($running.HasExited -or $running.MainWindowHandle -ne [IntPtr]::Zero){throw 'Tray mode did not start hidden'}
-    $workingSet=[Math]::Round($running.WorkingSet64/1MB,1)
+    if($running.HasExited -or (Get-DemoWindowState).Visible){throw 'Tray mode did not start hidden'}
+    $desktopChild=Get-CimInstance Win32_Process -Filter ("ParentProcessId="+$running.Id+" AND Name='Aeris.exe'") | Select-Object -First 1
+    $measured=if($desktopChild){Get-Process -Id $desktopChild.ProcessId}else{$running}
+    $workingSet=[Math]::Round($measured.WorkingSet64/1MB,1)
     $start.Arguments='--demo'
     $second=[Diagnostics.Process]::Start($start)
     try{if(-not $second.WaitForExit(5000) -or $second.ExitCode -ne 0){throw 'Second instance did not exit'}}finally{$second.Dispose()}
     Start-Sleep -Milliseconds 1400
     $running.Refresh()
-    if($running.HasExited -or $running.MainWindowHandle -eq [IntPtr]::Zero){throw 'Single-instance activation did not reopen the window'}
+    if($running.HasExited -or -not (Get-DemoWindowState).Visible){throw 'Single-instance activation did not reopen the window'}
     $start.Arguments='--demo --quit-wait'
     $quit=[Diagnostics.Process]::Start($start)
     try{if(-not $quit.WaitForExit(18000) -or $quit.ExitCode -ne 0){throw 'Installer shutdown request failed'}}finally{$quit.Dispose()}

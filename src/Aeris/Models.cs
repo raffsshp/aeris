@@ -17,7 +17,7 @@ public enum ThermalMode { Firmware=0, Auto=1, Max=2, Turbo=3, Curve=Auto, Boost=
 public record ResponseSettings(int RiseDelayMs=0, int FallDelayMs=2000, int PollIntervalMs=500) {
     public ResponseSettings Checked()=>new(Math.Clamp(RiseDelayMs,0,3000),Math.Clamp(FallDelayMs,0,30000),Math.Clamp(PollIntervalMs,250,2000));
     public static ResponseSettings Load() {
-        try{return (JsonSerializer.Deserialize<ResponseSettings>(File.ReadAllText(Path.Combine(Storage.DirectoryPath,"response.json")))??new()).Checked();}catch{return new();}
+        try{return (Storage.Read<ResponseSettings>(Path.Combine(Storage.DirectoryPath,"response.json"))??new()).Checked();}catch{return new();}
     }
     public void Save()=>Storage.Write(Path.Combine(Storage.DirectoryPath,"response.json"),Checked());
 }
@@ -34,13 +34,39 @@ public interface IThermalHardware : IDisposable {
     void Restore(RestorePoint point);
 }
 public static class Storage {
+    private static readonly object writeGate=new();
     public static string DirectoryPath { get; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Aeris");
     public static JsonSerializerOptions Json { get; } = new() { WriteIndented = true };
+    internal static FileStream OpenRead(string path){
+        for(int attempt=0;;attempt++){
+            try{return new(path,FileMode.Open,FileAccess.Read,FileShare.Read|FileShare.Delete);}
+            catch(Exception error) when(attempt<6 && (error is IOException || error is UnauthorizedAccessException) && (error.HResult&0xffff) is 2 or 5 or 32 or 33){System.Threading.Thread.Sleep(Math.Min(10<<attempt,80));}
+        }
+    }
+    public static string ReadText(string path){
+        lock(writeGate)return ReadSnapshot(path);
+    }
+    private static string ReadSnapshot(string path){
+        using var stream=OpenRead(path);
+        using var reader=new StreamReader(stream,System.Text.Encoding.UTF8,true);
+        return reader.ReadToEnd();
+    }
+    public static T Read<T>(string path)=>JsonSerializer.Deserialize<T>(ReadText(path))??throw new InvalidDataException("Empty JSON state.");
     public static void Write<T>(string path, T value) {
+        lock(writeGate)WriteAtomic(path,value);
+    }
+    private static void WriteAtomic<T>(string path,T value){
+        path=Path.GetFullPath(path);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var temp = path + ".tmp";
-        File.WriteAllText(temp, JsonSerializer.Serialize(value, Json));
-        File.Move(temp, path, true);
+        var temp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
+        try{
+            using(var stream=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None))JsonSerializer.Serialize(stream,value,Json);
+            for(int attempt=0;;attempt++){
+                try{if(File.Exists(path))File.Replace(temp,path,null);else File.Move(temp,path);break;}
+                catch(Exception error) when(attempt<6 && (error is IOException || error is UnauthorizedAccessException) && (error.HResult&0xffff) is 5 or 32 or 33 or 80 or 183 or 1175){System.Threading.Thread.Sleep(Math.Min(20<<attempt,160));}
+            }
+        }catch(Exception error) when(error is IOException || error is UnauthorizedAccessException){throw new IOException($"Could not save state file '{path}'.",error);}
+        finally{try{if(File.Exists(temp))File.Delete(temp);}catch(IOException){}catch(UnauthorizedAccessException){}}
     }
     public static void Log(string message) {
         try {

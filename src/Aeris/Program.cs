@@ -16,6 +16,10 @@ public static class Program {
     internal static string Version=>typeof(Program).Assembly.GetName().Version!.ToString(3);
     [STAThread]
     public static int Main(string[] args) {
+        try{if(TestDesktop.Required(args) && !args.Contains(TestDesktop.ChildFlag))return TestDesktop.Run(args);return Run(args.Where(a=>a!=TestDesktop.ChildFlag).ToArray());}catch(Exception error){Storage.Log(error.ToString());return 1;}
+    }
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static int Run(string[] args) {
         try {
             CultureInfo.DefaultThreadCurrentCulture=CultureInfo.GetCultureInfo("en-US");
             CultureInfo.DefaultThreadCurrentUICulture=CultureInfo.GetCultureInfo("en-US");
@@ -63,13 +67,11 @@ public static class Program {
             if(args.Contains("--startup-disable")){Startup.Set(false);return 0;}
             if(args.Contains("--quit") || args.Contains("--quit-wait")) {
                 string quitSuffix=WindowsIdentity.GetCurrent().User!.Value+(args.Contains("--demo")?".Demo":"");
-                try{using var signal=EventWaitHandle.OpenExisting(@"Local\Aeris.Quit."+quitSuffix);signal.Set();}catch(WaitHandleCannotBeOpenedException){}
-                if(args.Contains("--quit-wait")) {
-                    try {
-                        using var running=Mutex.OpenExisting(@"Local\Aeris.App."+quitSuffix);
-                        try {if(!running.WaitOne(TimeSpan.FromSeconds(15)))return 1;running.ReleaseMutex();}
-                        catch(AbandonedMutexException){running.ReleaseMutex();}
-                    } catch(WaitHandleCannotBeOpenedException){}
+                var eventNames=args.Contains("--demo")?new[]{@"Local\Aeris.Quit."+quitSuffix}:new[]{UiInstanceGuard.QuitName,@"Local\Aeris.Quit."+quitSuffix};
+                foreach(string name in eventNames)try{using var signal=EventWaitHandle.OpenExisting(name);signal.Set();}catch(WaitHandleCannotBeOpenedException){}
+                if(args.Contains("--quit-wait")){
+                    var mutexNames=args.Contains("--demo")?new[]{@"Local\Aeris.App."+quitSuffix}:new[]{UiInstanceGuard.MutexName,@"Local\Aeris.App."+quitSuffix};
+                    foreach(string name in mutexNames)try{using var running=Mutex.OpenExisting(name);try{if(!running.WaitOne(TimeSpan.FromSeconds(15)))return 1;running.ReleaseMutex();}catch(AbandonedMutexException){running.ReleaseMutex();}}catch(WaitHandleCannotBeOpenedException){}
                 }
                 return 0;
             }
@@ -81,24 +83,30 @@ public static class Program {
             }
             if(args.Length==2 && args[0]=="--fan-capabilities-probe"){using var hardware=new WmiHardware();Storage.Write(Path.GetFullPath(args[1]),hardware.DescribeCapabilities());return 0;}
             if(args.Length==2 && args[0]=="--service-integration-test")return ServiceIntegrationTests.Run(args[1]);
-            if(args.Length==2 && args[0]=="--service-state"){Storage.Write(Path.GetFullPath(args[1]),new{ClientVersion="1.6.0",State=ServiceClient.Send(),TrayStartupEnabled=Startup.Enabled});return 0;}
+            if(args.Length==2 && args[0]=="--service-native-probe")return NativeSustainProbe.Run(args[1]);
+            if(args.Length==2 && args[0]=="--service-state"){Storage.Write(Path.GetFullPath(args[1]),new{ClientVersion="1.6.1",State=ServiceClient.Send(),TrayStartupEnabled=Startup.Enabled});return 0;}
+            if(demo && args.Length==3 && args[1]=="--ui-state"){Storage.Write(Path.GetFullPath(args[2]),TestDesktop.State());return 0;}
             string suffix=WindowsIdentity.GetCurrent().User!.Value+(demo?".Demo":"");
             if((args.Contains("--replace-running") || args.Contains("--fan-hardware-probe")) && !demo) {
                 var close=new ProcessStartInfo(Environment.ProcessPath!){UseShellExecute=false,CreateNoWindow=true};close.ArgumentList.Add("--quit-wait");
                 using var old=Process.Start(close)!;
                 if(!old.WaitForExit(18000) || old.ExitCode!=0)throw new InvalidOperationException("Exit the running Aeris instance from the system tray before opening this version.");
             }
+            using var instance=demo?null:new UiInstanceGuard();
+            using var globalShow=demo?null:new EventWaitHandle(false,EventResetMode.AutoReset,UiInstanceGuard.ShowName);
+            using var globalQuit=demo?null:new EventWaitHandle(false,EventResetMode.AutoReset,UiInstanceGuard.QuitName);
+            if(instance is not null && !instance.First){if(!args.Contains("--tray"))globalShow!.Set();return 0;}
             using var mutex=new Mutex(true,@"Local\Aeris.App."+suffix,out bool first);
             using var show=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\Aeris.Show."+suffix);
             using var quit=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\Aeris.Quit."+suffix);
             if(!first){show.Set();return 0;}
             if(args.Length==2 && args[0]=="--fan-hardware-probe"){using var owner=ThermalOwnership.Acquire();try{return FanHardwareProbe.Run(Path.GetFullPath(args[1]));}finally{owner.ReleaseMutex();}}
-            if(!demo)Storage.Log($"Aeris 1.6.0 started: {Environment.ProcessPath}");
+            if(!demo)Storage.Log($"Aeris 1.6.1 started: {Environment.ProcessPath}");
             var app=new System.Windows.Application {ShutdownMode=ShutdownMode.OnExplicitShutdown};
             app.DispatcherUnhandledException+=(_,e)=>{Storage.Log(e.Exception.ToString());System.Windows.MessageBox.Show(e.Exception.Message,"Aeris");e.Handled=true;};
             using var testService=args.Contains("--service-ui-self-test")?new ServiceEngine(new DemoHardware(),new(ThermalMode.Auto,true,new(),ThermalSettings.Default),_=>{},true):null;
             Func<ServiceConfiguration?,System.Threading.Tasks.Task<ServiceState>>? testTransport=testService is null?null:configuration=>System.Threading.Tasks.Task.Run(()=>{lock(testService){if(configuration is not null)testService.Configure(configuration);testService.Step();return testService.State;}});
-            var window=new MainWindow(demo,show,quit,args.Contains("--startup-self-test")?new AppPreferences(ThermalMode.Max):null,testTransport);
+            var window=new MainWindow(demo,show,quit,args.Contains("--startup-self-test")?new AppPreferences(ThermalMode.Max):null,testTransport,globalShow,globalQuit);
             if(args.Contains("--keyboard"))window.MainTabs.SelectedIndex=1;
             app.MainWindow=window;
             if(args.Contains("--light"))ThemePalette.Apply(window,AppTheme.Light);
@@ -154,7 +162,7 @@ public sealed class Recovery {
     public bool WasRestored {
         get {
             if(path is null)return false;
-            try { return JsonSerializer.Deserialize<Journal>(File.ReadAllText(path))?.Restored==true; }
+            try { return Storage.Read<Journal>(path).Restored; }
             catch {return false;}
         }
     }
@@ -169,7 +177,7 @@ public sealed class Recovery {
         if(!Path.GetFullPath(path).StartsWith(expected,StringComparison.OrdinalIgnoreCase))return 2;
         for(;;) {
             Journal? state;
-            try{state=JsonSerializer.Deserialize<Journal>(File.ReadAllText(path));}
+            try{state=Storage.Read<Journal>(path);}
             catch{Thread.Sleep(500);continue;}
             if(state is null || state.ParentId!=parentId)return 2;
             if(state.Restored)return 0;

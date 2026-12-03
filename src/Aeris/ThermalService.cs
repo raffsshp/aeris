@@ -33,14 +33,15 @@ internal sealed class ServiceEngine : IDisposable {
     internal void Resume(){suspended=false;pending=true;}
     internal void Step(){
         if(suspended)return;
+        Snapshot? sample=null;
         try{
             var config=State.Configuration;
             if(controller.Active && recovery.WasRestored){controller.Pause("Independent recovery restored BIOS control. Select your mode again to resume boost.");pending=false;started=true;throw new InvalidOperationException("Recovery restored BIOS control. Select a mode to resume.");}
-            var sample=hardware.Read(config.DetectRtx);
+            sample=hardware.Read(config.DetectRtx);
             if(pending || !started){controller.Configure(config.Response);controller.ConfigureCurves(config.Curves);controller.Select(config.Mode);pending=false;started=true;}
             controller.Tick(sample,config.DetectRtx);
             State=new(sample,controller.Mode,controller.Active,controller.NativeMaximum,controller.AppliedBoost,config,controller.FaultReason,controller.ExternalOverride);
-        }catch(Exception e){try{controller.Pause(e.Message);}catch(Exception restore){Storage.Log(restore.ToString());}State=State with{Sample=null,Mode=State.Configuration.Mode,Active=controller.Active,NativeMaximum=false,AppliedBoost=null,Error=e.Message,ExternalOverride=false};Storage.Log("Thermal service: "+e.Message);}
+        }catch(Exception e){try{controller.Pause(e.Message);}catch(Exception restore){Storage.Log(restore.ToString());}State=State with{Sample=null,Mode=State.Configuration.Mode,Active=controller.Active,NativeMaximum=false,AppliedBoost=null,Error=e.Message,ExternalOverride=false};Storage.Log("Thermal service: "+e+"\nThermal snapshot: "+JsonSerializer.Serialize(sample??State.Sample));}
     }
     public void Dispose(){try{controller.Emergency();}finally{hardware.Dispose();}}
 }
@@ -68,7 +69,7 @@ internal sealed class ThermalService : ServiceBase {
             file.SetAccessControl(fileSecurity);
         }
     }
-    internal static ServiceConfiguration LoadConfiguration(){try{return JsonSerializer.Deserialize<ServiceConfiguration>(File.ReadAllText(ConfigPath))!.Validated();}catch{return ServiceConfiguration.Default;}}
+    internal static ServiceConfiguration LoadConfiguration(){try{return Storage.Read<ServiceConfiguration>(ConfigPath)!.Validated();}catch{return ServiceConfiguration.Default;}}
     protected override void OnStart(string[] args){
         SecureDirectory();
         worker=Task.Factory.StartNew(()=>{

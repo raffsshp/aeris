@@ -78,3 +78,13 @@ Validation: 160 application checks passed, including six simulated service-backe
 ## Post-release deployment verification — 2026-12-03
 
 The pending local 1.6.0 deployment completed at 14:37 BRT. The installed product reports 1.6.0; AerisThermal is Running/Automatic as LocalSystem in session zero. The saved Turbo mode (3) was preserved before/after the upgrade and across five read-only service samples. The samples reported active boost 34 without errors. The tray task was enabled with PT0S delay and the tray process was running. This verifies the local upgrade and read-only service state, not a complete reboot, maximum-speed service probe or long-duration thermal calibration.
+
+## Gaming fallback and duplicate-interface investigation — 1.6.1
+
+The service log recorded `Access to the path is denied` at 15:46:36 while its recovery journal was marked restored at the same time. SYSTEM and administrators had FullControl, so there was no persistent ACL denial. Holding a legacy read handle reproduced the exact exception from the old File.Move overwrite operation. Even a delete-sharing reader blocked that move; Windows File.Replace succeeded with a compatible reader.
+
+State persistence now uses coherent shared-read snapshots, File.Replace for existing destinations, unique temporary files, serialized in-process access and bounded retries for Windows sharing/replace conflicts. Regression checks hold readers open, release temporary locks, retain persistent locks and stress four readers with four writers. Genuine persistent storage failures still pause boost; independent recovery and its timeout remain enabled. Thermal faults now log their full exception and the associated temperature/profile/fan snapshot.
+
+Visual tests previously used a separate demo namespace and could appear alongside the live interface with the same brand icon. They now launch on a private Windows desktop using CreateProcess startup desktop selection. Production uses a machine-wide UI mutex and activation events, while retaining the prior per-user signals for older versions. Normal shortcuts activate the existing interface; service and recovery processes retain their separate roles.
+
+The reported 5900-to-5000 RPM behavior must be assessed using sustained samples of profile 171, native state and measured RPM. The firmware's nominal MaxRpm value (5000) is not evidence that software imposed a cap, and a transition peak is not evidence of a sustainable fixed RPM. A two-minute service probe records that behavior without introducing another fan controller or changing firmware limits.

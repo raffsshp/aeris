@@ -32,6 +32,6 @@ public record ThermalSettings(CurveDefinition Auto,CurveDefinition Turbo,int Tur
         }
         return this with{Auto=auto,Turbo=turbo,BoostSchemaVersion=2};
     }
-    public static ThermalSettings Load(){try{return (JsonSerializer.Deserialize<ThermalSettings>(File.ReadAllText(Path.Combine(Storage.DirectoryPath,"thermal-curves.json")))??Default).Validated();}catch{return Default;}}
+    public static ThermalSettings Load(){try{return (Storage.Read<ThermalSettings>(Path.Combine(Storage.DirectoryPath,"thermal-curves.json"))??Default).Validated();}catch{return Default;}}
     public void Save()=>Storage.Write(Path.Combine(Storage.DirectoryPath,"thermal-curves.json"),Validated());
 }

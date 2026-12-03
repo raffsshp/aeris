@@ -4,7 +4,7 @@
     <UseWPF>true</UseWPF><UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable><ImplicitUsings>disable</ImplicitUsings>
     <AssemblyName>Aeris</AssemblyName><RootNamespace>Aeris</RootNamespace>
-    <Version>1.6.0</Version><IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion><ApplicationIcon>Assets\aeris.ico</ApplicationIcon>
+    <Version>1.6.1</Version><IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion><ApplicationIcon>Assets\aeris.ico</ApplicationIcon>
     <Copyright>Personal project • 2026</Copyright>
     <StartupObject>Aeris.Program</StartupObject>
     <NeutralLanguage>en-US</NeutralLanguage><SatelliteResourceLanguages>en</SatelliteResourceLanguages><DebugType>none</DebugType>

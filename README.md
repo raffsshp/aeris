@@ -4,17 +4,19 @@
 
 A lightweight Windows 11 utility for fan control and four-zone keyboard lighting on the **Dell G15 5525**. Built with C#/.NET 10, WPF and a system tray interface. The application, installer, documentation and diagnostics are in English.
 
-**Latest release: 1.6.0 · Windows 11 x64**
+**Latest published release: 1.6.0 · Windows 11 x64**
 
 [**Download the Windows installer**](https://github.com/raffsshp/aeris/releases/download/v1.6.0/Aeris-Setup-1.6.0-x64.exe) · [SHA-256 checksum](https://github.com/raffsshp/aeris/releases/download/v1.6.0/SHA256SUMS.txt) · [GitHub release](https://github.com/raffsshp/aeris/releases/tag/v1.6.0) · [Build instructions](docs/BUILD.md)
 
-The installer includes the .NET runtime, an optional automatic fan service and the sign-in tray interface. See [what changed in 1.6.0](CHANGELOG.md#160--2026-12-03).
+The installer includes the .NET runtime, an optional automatic fan service and the sign-in tray interface. See [what changed in 1.6.1](CHANGELOG.md#161--2026-12-03).
 
 ![Thermal dashboard](docs/images/thermal.png)
 
-Version 1.6.0 is the latest release and includes the pre-sign-in service. A complete power-on before sign-in still requires a manual reboot check. Firmware boost-to-RPM behavior is hardware dependent.
+The upcoming 1.6.1 validation build fixes recovery-journal file-sharing failures that could pause boost during gaming, and enforces a single production interface across versions and sessions. Its production upgrade and game capture are awaiting the Windows UAC confirmation. The published 1.6.0 includes the pre-sign-in service. A complete power-on before sign-in still requires a manual reboot check. Firmware boost-to-RPM behavior is hardware dependent.
 
 ## Fan control
+
+Only one production interface is allowed. Reopening Aeris activates the existing window; service and recovery remain separate background processes. Automated visual tests run on a private Windows desktop and do not create extra windows or tray icons on the user desktop.
 
 Both fans follow the highest selected valid temperature. The primary WMI sensor and NVIDIA driver reading are shown separately. Reading the RTX can keep it awake in Optimus mode.
 
@@ -47,7 +49,7 @@ The title-bar theme icon cycles **System → Light → Dark** with a single clic
 
 ## Displays
 
-Monitor controls are hidden and inactive in 1.6.0. Opening Aeris does not discover displays, send brightness commands or create dimming overlays. The experimental display implementation remains in the source for future work.
+Monitor controls are hidden and inactive in 1.6.1. Opening Aeris does not discover displays, send brightness commands or create dimming overlays. The experimental display implementation remains in the source for future work.
 
 ## Keyboard
 
@@ -80,9 +82,9 @@ The executable and installer are not Authenticode-signed. A signed Git commit is
 
 Windows 11 x64 build 22000+, Dell G15 5525, administrator access, the Alienware WMI thermal interface, AW-ELC `187C:0550` for lighting, and NVML for optional NVIDIA temperatures.
 
-Version 1.6.0 passed **160 application checks**. The isolated installer verified **256 payload files**, passed **81 installed core checks** and uninstalled successfully while preserving the existing Start menu shortcut.
+Version 1.6.1 passed **165 application checks**. The isolated installer verified **256 payload files**, passed **86 installed core checks** and uninstalled successfully while preserving the existing Start menu shortcut.
 
-The local upgrade to 1.6.0 completed successfully. The service was verified as automatic LocalSystem in session zero, the saved Turbo mode was preserved across five read-only samples, and the tray startup task was enabled with no artificial delay. These checks do not replace a complete reboot or long-duration thermal testing.
+The 1.6.0 local upgrade verified automatic LocalSystem service operation in session zero, preservation of Turbo across five read-only samples, and tray startup with no artificial delay. The 1.6.1 update adds concurrent storage regression tests and test-desktop isolation. A complete reboot and long-duration thermal testing remain separate checks.
 
 Validated with BIOS 1.28.0 and RTX 3060 Laptop GPU. Native Game Shift was confirmed in approximately 280–320 ms with peaks around 5,900/5,800 RPM; RPM readings appeared after approximately 2.5 seconds. This is not long-duration noise/temperature calibration or support for other models.
 
