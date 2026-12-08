@@ -4,11 +4,11 @@
     <UseWPF>true</UseWPF><UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable><ImplicitUsings>disable</ImplicitUsings>
     <AssemblyName>Aeris</AssemblyName><RootNamespace>Aeris</RootNamespace>
-    <Version>1.7.0</Version><IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion><ApplicationIcon>Assets\aeris.ico</ApplicationIcon>
+    <Version>1.8.0</Version><IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion><ApplicationIcon>Assets\aeris.ico</ApplicationIcon>
     <Copyright>Personal project • 2026</Copyright>
     <StartupObject>Aeris.Program</StartupObject>
     <NeutralLanguage>en-US</NeutralLanguage><SatelliteResourceLanguages>en</SatelliteResourceLanguages><DebugType>none</DebugType>
   </PropertyGroup>
   <ItemGroup><Resource Include="Assets\aeris.ico" /></ItemGroup>
-  <ItemGroup><PackageReference Include="System.Management" Version="10.0.15" /><PackageReference Include="System.ServiceProcess.ServiceController" Version="10.0.0" /></ItemGroup>
+  <ItemGroup><PackageReference Include="Hwinfo.SharedMemory.Net" Version="4.0.0" /><PackageReference Include="System.Management" Version="10.0.15" /><PackageReference Include="System.ServiceProcess.ServiceController" Version="10.0.0" /></ItemGroup>
 </Project>

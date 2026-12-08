@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.8.0 preview — 2026-12-08
+
+- Replaced service and standalone permanent fault latching with automatic recovery of the saved selection after fresh, stable sensor and fan checks. Retries back off through 2/5/15/30/60 seconds; stopped-fan and pending-restoration protection remain active. Explicit Off cancels boost recovery.
+- Reopened the WMI/NVML connection during recovery without changing the hardware calibration fingerprint.
+- Added an independent service-progress supervisor. A verified hung Aeris service can be terminated after 55 seconds without progress so Windows recovery restarts it. Intentional stop and suspend are excluded; the independent BIOS-restoration watchdog remains active.
+- Added an atomic last-good thermal configuration copy for startup persistence.
+- Added a five-minute, service-owned history with separate CPU, GPU, firmware and mean fan RPM lines, observed peak temperatures, timestamps and Reset peaks.
+- Added optional read-only HWiNFO shared-memory CPU package/Tctl, GPU hot spot and memory-junction readings. Valid auxiliary temperatures participate in curve control; unavailable sensors are explicitly labeled.
+- Added NVML GPU wattage, requested/effective limits, utilization, clocks, P-state and limitation flags, plus JSON export and bounded asynchronous diagnostic recording.
+- Added AWCCService/OCControlService conflict warnings in setup and Diagnostics without changing Dell services automatically.
+- Expanded simulated recovery, sensor mapping, persistence, graph, diagnostic failure and UI checks. Physical long-duration hang/restart testing remains separate from simulated watchdog deadline tests.
+
 ## 1.7.0 preview — 2026-12-03
 
 - Added a Calibration tab with CPU, GPU, BIOS, thermal protocol, fan and sensor discovery independent of the hardcoded 5525 fan IDs.

@@ -24,7 +24,12 @@ public partial class MainWindow : Window {
     private readonly EventWaitHandle showSignal;
     private readonly EventWaitHandle quitSignal;
     private readonly EventWaitHandle? globalShowSignal,globalQuitSignal;
-    private readonly List<double?> history=new();
+    private readonly TelemetryRecorder localTelemetry;
+    private readonly AutomaticRecovery localRecovery=new();
+    private ThermalHistory? chartHistory;
+    private ConflictService[] conflicts=Array.Empty<ConflictService>();
+    private string? conflictError;
+    private DateTimeOffset lastConflictCheck=DateTimeOffset.MinValue;
     private readonly bool demo;
     private bool quitting,initialized,startupModePending=true;
     private DateTimeOffset lastPoll=DateTimeOffset.MinValue;
@@ -50,6 +55,8 @@ public partial class MainWindow : Window {
         CalibrationView.CommandRequested+=CalibrationCommand;
         this.serviceTransport=serviceTransport??(configuration=>Task.Run(()=>ServiceClient.Send(configuration)));
         serviceManaged=serviceTransport is not null || !demo && ThermalService.Installed;
+        localTelemetry=new(demo || serviceManaged?null:Storage.DirectoryPath);chartHistory=localTelemetry.History;
+        DiagnosticsView.ResetRequested+=ResetPeaks;
         if(!demo && !serviceManaged)thermalOwner=ThermalOwnership.Acquire();
         ApplyTheme();GpuToggle.IsChecked=preferences.DetectRtx;
         LightingPanel.Demo=demo;
@@ -73,11 +80,12 @@ public partial class MainWindow : Window {
         tray.ContextMenuStrip=menu;tray.DoubleClick+=(_,_)=>Dispatcher.Invoke(ShowWindow);
         StartupToggle.IsChecked=!demo && Startup.Enabled;StartupToggle.IsEnabled=!demo;
         initialized=true;
-        if(demo)for(int i=0;i<60;i++)history.Add(49+Math.Sin(i/7.0)*3+i/12.0);
+        if(demo){var at=DateTimeOffset.Now;for(int i=0;i<60;i++){var time=at.AddSeconds(i-60);var sample=new DemoHardware().Read(true) with{At=time,Principal=new(49+Math.Sin(i/7.0)*3+i/12.0,time),Cpu=new(50+Math.Sin(i/7.0)*3+i/12.0,time),Gpu=new(43+Math.Sin(i/9.0)*2,time)};chartHistory=localTelemetry.Record(new(sample,ThermalMode.Firmware,false,false,null,ServiceConfiguration.Default,null),sample,time);}}
         timer=new DispatcherTimer {Interval=TimeSpan.FromMilliseconds(100)};
         timer.Tick+=async(_,_)=>{
             if(quitSignal.WaitOne(0) || globalQuitSignal?.WaitOne(0)==true){await ExitAsync();return;}
             if(showSignal.WaitOne(0) || globalShowSignal?.WaitOne(0)==true)ShowWindow();
+            if(!demo && DateTimeOffset.Now-lastConflictCheck>TimeSpan.FromSeconds(30)){lastConflictCheck=DateTimeOffset.Now;_ = RefreshConflicts();}
             if(latest is not null && DateTimeOffset.Now-latest.At>TimeSpan.FromSeconds(10))Unavailable("Stale readings · waiting for an update");
             if((DateTimeOffset.Now-lastPoll).TotalMilliseconds>=response.PollIntervalMs)await Poll();
         };
@@ -105,23 +113,30 @@ public partial class MainWindow : Window {
                 RefreshMode();CalibrationView.Render(serviceState.Device,serviceState.Calibration,latest,true,demo?true:null);return;
             }
             var sample=await Task.Run(()=>{
-                if(controller.Active && recovery.WasRestored)controller.Pause("Independent recovery restored BIOS control. Select your mode again to resume boost.");
+                var now=DateTimeOffset.Now;
+                if(!localRecovery.Pending && controller.Active && recovery.WasRestored)throw new InvalidOperationException("Independent watchdog restored BIOS control. Automatic recovery is checking the saved mode.");
+                if(localRecovery.RefreshDue(now) && hardware is IReconnectableHardware connection)connection.Reconnect();
                 var value=hardware.Read(gpu);
+                if(localRecovery.Pending){if(!localRecovery.Ready(value,new(preferences.LastMode,gpu,response,curves),now))return value;controller.Emergency();controller.Select(preferences.LastMode);}
                 if(startupModePending){controller.Select(preferences.LastMode);startupModePending=false;}
-                controller.Tick(value,gpu);
+                controller.Tick(value,gpu);localRecovery.Healthy(now);
                 return value;
             });
             if(quitting)return;
             latest=sample;Render(sample,gpu);RefreshMode();CalibrationView.Render((hardware as ICalibrationHardware)?.Discover(),null,latest,false,demo?true:null);
         } catch(Exception e) {
-            Storage.Log(e.ToString());
-            try{await Task.Run(()=>controller.Pause(e.Message));}catch(Exception restore){Storage.Log(restore.ToString());}
+            if(!serviceManaged && (!localRecovery.Pending || DateTimeOffset.Now>=localRecovery.NextAttempt)){Storage.Log(e.ToString());try{await Task.Run(()=>controller.Pause(e.Message));}catch(Exception restore){Storage.Log(restore.ToString());}localRecovery.Failed(e,DateTimeOffset.Now);}
             Unavailable(e.Message);RefreshMode();
         } finally{io.Release();}
     }
     private void Render(Snapshot value,bool gpu) {
         var now=DateTimeOffset.Now;
-        PrincipalValue.Text=value.Principal.Valid(now)?$"{value.Principal.Value:0}°":"—";
+        chartHistory=serviceState?.History??localTelemetry.Record(new(value,CurrentMode,ControlActive,NativeMaximum,CurrentBoost,new(CurrentMode,gpu,response,curves),null),value);
+        bool cpu=value.Cpu?.Valid(now)==true;var primary=cpu?value.Cpu!:value.Principal;
+        PrincipalName.Text=cpu?"CPU TEMPERATURE":"FIRMWARE SENSOR";
+        PrincipalValue.Text=primary.Valid(now)?$"{primary.Value:0}°":"—";
+        PrincipalCaption.Text=cpu?value.CpuSource??"CPU package":"WMI · identity unconfirmed";PrincipalCaption.ToolTip=PrincipalCaption.Text;
+        PrincipalPeak.Text=PeakText(cpu?chartHistory.CpuPeak:chartHistory.FirmwarePeak);GpuPeak.Text=PeakText(chartHistory.GpuPeak);
         GpuValue.Text=gpu && value.Gpu.Valid(now)?$"{value.Gpu.Value:0}°":"—";
         GpuCaption.Text=!gpu?"Reading paused · Optimus":value.Gpu.Valid(now)?"NVIDIA driver reading":"No reading available";
         var one=value.Fans.FirstOrDefault();var two=value.Fans.Skip(1).FirstOrDefault();
@@ -132,16 +147,26 @@ public partial class MainWindow : Window {
         ProfileText.Text=ExternalOverride?"Game Shift · external":ControlActive?$"{(NativeMaximum?"Game Shift":"Boost")} {CurrentBoost}":$"BIOS baseline · profile {value.Profile}";
         double? hottest=null;
         if(value.Principal.Valid(now))hottest=value.Principal.Value;
+        if(value.Cpu?.Valid(now)==true)hottest=Math.Max(hottest??0,value.Cpu.Value!.Value);
         if(gpu && value.Gpu.Valid(now))hottest=Math.Max(hottest??0,value.Gpu.Value!.Value);
+        if(gpu)foreach(var reading in new[]{value.GpuHotspot,value.GpuMemory})if(reading?.Valid(now)==true)hottest=Math.Max(hottest??0,reading.Value!.Value);
         HottestValue.Text=hottest.HasValue?$"{hottest:0} °C":"—";
-        history.Add(hottest);if(history.Count>60)history.RemoveAt(0);
-        var points=new PointCollection();double width=Math.Max(100,HistoryCanvas.ActualWidth);
-        for(int i=0;i<history.Count;i++)if(history[i].HasValue)points.Add(new Point(width*i/59,Math.Clamp(80-(history[i]!.Value-25)*80/75,0,80)));
-        HistoryLine.Points=points;
+        DrawHistory();
         StatusText.Text=demo?"PREVIEW · simulated data":$"Updated at {now:HH:mm:ss} · interval {response.PollIntervalMs} ms";
-        NoticeText.Text=value.Notice??$"Aeris {Program.Version} · thermal and lighting";
+        NoticeText.Text=conflictError??(conflicts.Any(s=>s.PotentialConflict)?ConflictServices.Message(conflicts):value.Notice??$"Aeris {Program.Version} · thermal and lighting");NoticeText.ToolTip=NoticeText.Text;
+        DiagnosticsView.Render(value,chartHistory,serviceState,conflicts,conflictError,serviceManaged);
         ConnectionText.Text=demo?"Demo":serviceManaged?"Boot service connected":"System connected";ConnectionDot.Fill=new SolidColorBrush(Color.FromRgb(133,227,187));
         tray.Text=$"Aeris · {(hottest.HasValue?$"{hottest:0} °C":"no reading")} · {ModeName()}";
+    }
+    private static string PeakText(TemperaturePeak? peak)=>peak is null?"Peak —":$"Peak {peak.Value:0.#} °C · {peak.At.ToLocalTime():HH:mm:ss}";
+    private void DrawHistory(){
+        if(chartHistory is null)return;var points=chartHistory.Points;var now=DateTimeOffset.Now;double width=HistoryCanvas.ActualWidth,height=HistoryCanvas.ActualHeight;
+        HistoryLine.Data=HistoryChart.Draw(points,p=>p.FirmwareC,now,width,height,125);CpuHistoryLine.Data=HistoryChart.Draw(points,p=>p.CpuC,now,width,height,125);GpuHistoryLine.Data=HistoryChart.Draw(points,p=>p.GpuC,now,width,height,125);FanHistoryLine.Data=HistoryChart.Draw(points,p=>p.FanRpm,now,width,height,7000);
+    }
+    private void HistorySizeChanged(object sender,SizeChangedEventArgs e)=>DrawHistory();
+    private async Task RefreshConflicts(){try{var found=await Task.Run(ConflictServices.Discover);if(quitting)return;conflicts=found;conflictError=null;}catch(Exception error){conflictError="AWCC service check unavailable: "+error.Message;}}
+    private async Task ResetPeaks(){
+        await io.WaitAsync();try{if(serviceManaged){serviceState=await serviceActions("reset-peaks");chartHistory=serviceState.History;}else{localTelemetry.ResetPeaks();chartHistory=localTelemetry.History;}if(latest is not null)Render(latest,GpuToggle.IsChecked==true);}finally{io.Release();}
     }
     private void Unavailable(string reason) {
         PrincipalValue.Text="—";GpuValue.Text="—";Fan1Value.Text="— RPM";Fan2Value.Text="— RPM";HottestValue.Text="—";
@@ -151,7 +176,7 @@ public partial class MainWindow : Window {
     private string ModeName()=>CurrentMode switch{ThermalMode.Max=>"Max",ThermalMode.Auto=>"Auto",ThermalMode.Turbo=>"Turbo",_=>"Off · BIOS"};
     private void RefreshMode(){
         var device=serviceState?.Device;
-        if(device is not null){GpuName.Text=device.Gpu.Split(" / ").FirstOrDefault(name=>name.Contains("NVIDIA",StringComparison.OrdinalIgnoreCase))??device.Gpu;GpuName.ToolTip=device.Gpu;PrincipalCaption.Text="WMI · highest valid linked sensor · identity unconfirmed";}
+        if(device is not null){GpuName.Text=device.Gpu.Split(" / ").FirstOrDefault(name=>name.Contains("NVIDIA",StringComparison.OrdinalIgnoreCase))??device.Gpu;GpuName.ToolTip=device.Gpu;}
         bool externalG=ExternalOverride || !ControlActive && latest?.Profile==171;
         foreach(var pair in new[]{(FirmwareButton,ThermalMode.Firmware),(CurveButton,ThermalMode.Auto),(TurboButton,ThermalMode.Turbo),(BoostButton,ThermalMode.Max)}){
             bool selected=pair.Item2==CurrentMode;
@@ -160,6 +185,7 @@ public partial class MainWindow : Window {
         }
         CurveSummary.Text=$"Auto: boost {curves.Auto.Points[^1].Demand} at {curves.Auto.Points[^1].Temperature} °C · Turbo maximum at {curves.TurboMaximumAt} °C";
         string? fault=serviceManaged?serviceState?.Error:controller.FaultReason;
+        var retry=serviceManaged?serviceState?.Recovery:localRecovery.State;
         ModeDescription.Text=serviceState?.Calibration?.Running==true?$"Calibration is running. {ModeName()} remains selected and resumes when measurements finish.":fault is not null?$"{ModeName()} is selected. Boost paused; {(ControlActive?"recovery pending":"BIOS fallback active")}. Select the mode again to retry.":externalG?$"{ModeName()} remains selected. External Game Shift (G/F9) is active; the selected curve resumes when it is released.":CurrentMode switch{
             ThermalMode.Auto=>"Balanced temperature-to-boost curve. Boost 0 uses the BIOS baseline; the selected mode stays Auto.",
             ThermalMode.Turbo=>$"Performance boost curve. Native maximum at {curves.TurboMaximumAt} °C; release below {curves.TurboMaximumAt-curves.TurboHysteresis} °C after the ramp-down delay.",
@@ -167,6 +193,7 @@ public partial class MainWindow : Window {
             _=>"No additional Aeris boost. The BIOS manages cooling."
         };
         if(device?.CalibrationRequired==true && serviceState?.Calibration?.Running!=true)ModeDescription.Text="Open Calibration to identify and measure this device before enabling custom boost. The saved mode remains selected.";
+        else if(retry?.Waiting==true)ModeDescription.Text=$"{ModeName()} remains selected. Automatic recovery: checking sensors and fans; retry in {Math.Max(0,Math.Ceiling((retry.NextAttempt!.Value-DateTimeOffset.Now).TotalSeconds)):0} s. Attempt {retry.Attempts}.";
         if(fault is not null){StatusText.Text=fault;StatusText.ToolTip=fault;}
     }
     private async Task CalibrationCommand(string action){
@@ -182,7 +209,7 @@ public partial class MainWindow : Window {
         try {
             if(quitting)return;bool gpu=GpuToggle.IsChecked==true;
             if(serviceManaged)serviceState=await ConfigureService(mode,gpu,response,curves);
-            else await Task.Run(()=>{controller.Select(mode);if(mode!=ThermalMode.Firmware){var sample=mode==ThermalMode.Max && latest is not null && DateTimeOffset.Now-latest.At<TimeSpan.FromSeconds(1)?latest:hardware.Read(mode==ThermalMode.Max?false:gpu);controller.Tick(sample,gpu);}});
+            else await Task.Run(()=>{localRecovery.Reset();controller.Select(mode);if(mode!=ThermalMode.Firmware){var sample=mode==ThermalMode.Max && latest is not null && DateTimeOffset.Now-latest.At<TimeSpan.FromSeconds(1)?latest:hardware.Read(mode==ThermalMode.Max?false:gpu);controller.Tick(sample,gpu);}});
             startupModePending=false;
             if(remember){preferences=preferences with{LastMode=mode};SavePreferences();}
             Storage.Log($"Requested mode: {mode}");RefreshMode();lastPoll=DateTimeOffset.MinValue;
@@ -226,7 +253,7 @@ public partial class MainWindow : Window {
             if(!await io.WaitAsync(5000)){Storage.Log("Collector blocked during shutdown; independent recovery remains armed.");}
             else{try{await Task.Run(()=>controller.Emergency());hardware.Dispose();}finally{io.Release();}}
         }catch(Exception e){Storage.Log(e.ToString());}
-        finally{Microsoft.Win32.SystemEvents.PowerModeChanged-=OnPowerMode;Microsoft.Win32.SystemEvents.UserPreferenceChanged-=OnUserPreference;if(thermalOwner is not null){thermalOwner.ReleaseMutex();thermalOwner.Dispose();thermalOwner=null;}tray.Visible=false;tray.Dispose();System.Windows.Application.Current.Shutdown();}
+        finally{localTelemetry.Dispose();Microsoft.Win32.SystemEvents.PowerModeChanged-=OnPowerMode;Microsoft.Win32.SystemEvents.UserPreferenceChanged-=OnUserPreference;if(thermalOwner is not null){thermalOwner.ReleaseMutex();thermalOwner.Dispose();thermalOwner=null;}tray.Visible=false;tray.Dispose();System.Windows.Application.Current.Shutdown();}
     }
     public void SavePreview(string path,Window? target=null) {
         var root=target??this;root.UpdateLayout();var bitmap=new RenderTargetBitmap((int)root.ActualWidth,(int)root.ActualHeight,96,96,PixelFormats.Pbgra32);bitmap.Render(root);

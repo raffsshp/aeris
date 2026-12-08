@@ -15,7 +15,7 @@ public record ServiceConfiguration(ThermalMode Mode,bool DetectRtx,ResponseSetti
     public static ServiceConfiguration Default=>new(ThermalMode.Firmware,true,new(),ThermalSettings.Default);
     public ServiceConfiguration Validated(){if(!Enum.IsDefined(Mode))throw new ArgumentException("Unknown fan mode.");return this with{Response=Response.Checked(),Curves=Curves.Validated()};}
 }
-public record ServiceState(Snapshot? Sample,ThermalMode Mode,bool Active,bool NativeMaximum,int? AppliedBoost,ServiceConfiguration Configuration,string? Error,bool ExternalOverride=false,CalibrationState? Calibration=null,CalibrationDevice? Device=null,string? RequestError=null);
+public record ServiceState(Snapshot? Sample,ThermalMode Mode,bool Active,bool NativeMaximum,int? AppliedBoost,ServiceConfiguration Configuration,string? Error,bool ExternalOverride=false,CalibrationState? Calibration=null,CalibrationDevice? Device=null,string? RequestError=null,ThermalHistory? History=null,string? DiagnosticError=null,ControlRecovery? Recovery=null);
 internal record ServiceRequest(string Operation,ServiceConfiguration? Configuration=null);
 internal static class ThermalOwnership {
     internal static Mutex Acquire(){var mutex=new Mutex(false,@"Global\Aeris.ThermalOwner");try{try{if(!mutex.WaitOne(0))throw new InvalidOperationException("Another Aeris fan controller is running. Close it before starting this controller.");}catch(AbandonedMutexException){}return mutex;}catch{mutex.Dispose();throw;}}
@@ -32,10 +32,14 @@ internal sealed class ServiceEngine : IDisposable {
     private readonly bool demo;
     private readonly Func<bool> ac;
     private readonly Action<CalibrationReport> saveCalibration;
-    internal ServiceEngine(IThermalHardware hardware,ServiceConfiguration config,Action<ServiceConfiguration> save,bool demo=false,Func<bool>? ac=null,Action<CalibrationReport>? saveCalibration=null){this.demo=demo;this.ac=ac??(demo?()=>true:FanCalibration.OnAc);this.saveCalibration=saveCalibration??(demo?_=>{}:CalibrationStore.Save);this.hardware=hardware;this.save=save;recovery=new(demo);controller=new(hardware,recovery.Arm,recovery.Pulse);State=new(null,config.Mode,false,false,null,config.Validated(),null);}
-    internal void Configure(ServiceConfiguration config){config=config.Validated();save(config);if(calibration?.State.Running==true)calibration.Cancel("Calibration cancelled by an explicit settings or mode change.");State=State with{Configuration=config,Mode=config.Mode};pending=true;}
+    private readonly TelemetryRecorder telemetry;
+    private readonly AutomaticRecovery automatic=new();
+    private readonly Func<DateTimeOffset> clock;
+    internal ServiceEngine(IThermalHardware hardware,ServiceConfiguration config,Action<ServiceConfiguration> save,bool demo=false,Func<bool>? ac=null,Action<CalibrationReport>? saveCalibration=null,Func<DateTimeOffset>? clock=null){this.demo=demo;this.clock=clock??(()=>DateTimeOffset.Now);this.ac=ac??(demo?()=>true:FanCalibration.OnAc);this.saveCalibration=saveCalibration??(demo?_=>{}:CalibrationStore.Save);this.hardware=hardware;this.save=save;recovery=new(demo);controller=new(hardware,recovery.Arm,recovery.Pulse);telemetry=new(demo?null:ThermalService.DataDirectory);State=new(null,config.Mode,false,false,null,config.Validated(),null,History:telemetry.History);}
+    internal void ResetPeaks(){telemetry.ResetPeaks();State=State with{History=telemetry.History};}
+    internal void Configure(ServiceConfiguration config){config=config.Validated();save(config);if(calibration?.State.Running==true)calibration.Cancel("Calibration cancelled by an explicit settings or mode change.");State=State with{Configuration=config,Mode=config.Mode};automatic.Reset();pending=true;}
     internal void Suspend(){if(calibration?.State.Running==true)calibration.Cancel("Calibration stopped for system suspend.");controller.Emergency();suspended=true;State=State with{Mode=State.Configuration.Mode,Active=controller.Active,NativeMaximum=false,AppliedBoost=null,ExternalOverride=false};}
-    internal void Resume(){suspended=false;pending=true;}
+    internal void Resume(){suspended=false;automatic.Reset();pending=true;}
     internal void StartCalibration(){
         if(calibration?.State.Running==true)throw new InvalidOperationException("A calibration is already running.");
         if(calibration?.State.Report?.BaselineRestored==false)throw new InvalidOperationException("Recovery of the previous calibration is still pending.");
@@ -56,20 +60,34 @@ internal sealed class ServiceEngine : IDisposable {
     internal void Step(){
         if(suspended)return;
         Snapshot? sample=null;
+        var now=clock();bool attemptDue=automatic.Pending && now>=automatic.NextAttempt;
         try{
             var config=State.Configuration;
-            if(controller.Active && recovery.WasRestored){controller.Pause("Independent recovery restored BIOS control. Select your mode again to resume boost.");pending=false;started=true;throw new InvalidOperationException("Recovery restored BIOS control. Select a mode to resume.");}
+            if(!automatic.Pending && controller.Active && recovery.WasRestored)throw new InvalidOperationException("Independent watchdog restored BIOS control. Automatic recovery is checking the saved mode.");
+            if(automatic.RefreshDue(now) && hardware is IReconnectableHardware connection)connection.Reconnect();
             sample=hardware.Read(calibration?.State.Running==true || config.DetectRtx);
             if(calibration?.State.Running==true){calibration.Tick(sample,DateTimeOffset.Now);if(!calibration.State.Running)pending=calibration.State.Report?.BaselineRestored==true;State=new(sample,config.Mode,calibration.State.Running,false,null,config,calibration.State.Report?.Error,false,calibration.State,Device);return;}
             var device=Device;
             if(calibration?.State.Report?.BaselineRestored==false){State=new(sample,config.Mode,false,false,null,config,"Calibration recovery is pending. Retry restoration before resuming custom boost.",false,calibration.State,device);return;}
             if(config.Mode!=ThermalMode.Firmware && device?.CalibrationRequired==true){State=new(sample,config.Mode,false,false,null,config,"Calibrate this hardware before enabling custom fan boost.",false,Calibration(device),device);return;}
+            if(automatic.Pending){
+                if(!automatic.Ready(sample,config,now)){State=new(sample,config.Mode,controller.Active,false,null,config,automatic.State.LastFault,false,Calibration(device),device);return;}
+                // A failed restoration must finish before any positive boost is reapplied.
+                controller.Emergency();pending=true;
+            }
             if(pending || !started){controller.Configure(config.Response);controller.ConfigureCurves(config.Curves);controller.Select(config.Mode);pending=false;started=true;}
-            controller.Tick(sample,config.DetectRtx);
+            controller.Tick(sample,config.DetectRtx,now);
+            if(automatic.Healthy(now))Storage.Log($"Automatic fan recovery succeeded; selected mode {config.Mode} was retained.");
             State=new(sample,controller.Mode,controller.Active,controller.NativeMaximum,controller.AppliedBoost,config,controller.FaultReason,controller.ExternalOverride,Calibration(device),device);
-        }catch(Exception e){if(calibration?.State.Running==true){calibration.Cancel(e.Message);pending=true;}try{controller.Pause(e.Message);}catch(Exception restore){Storage.Log(restore.ToString());}State=State with{Sample=null,Mode=State.Configuration.Mode,Active=controller.Active,NativeMaximum=false,AppliedBoost=null,Error=e.Message,ExternalOverride=false,Calibration=calibration?.State,Device=Device};Storage.Log("Thermal service: "+e+"\nThermal snapshot: "+JsonSerializer.Serialize(sample??State.Sample));}
+        }catch(Exception e){
+            bool schedule=!automatic.Pending || attemptDue;
+            if(calibration?.State.Running==true){calibration.Cancel(e.Message);pending=true;}
+            if(schedule){try{controller.Pause(e.Message);}catch(Exception restore){Storage.Log(restore.ToString());}automatic.Failed(e,now);Storage.Log("Thermal service: "+e+"\nThermal snapshot: "+JsonSerializer.Serialize(sample??State.Sample));}
+            State=State with{Sample=sample,Mode=State.Configuration.Mode,Active=controller.Active,NativeMaximum=false,AppliedBoost=null,Error=e.Message,ExternalOverride=false,Calibration=calibration?.State,Device=Device};
+        }
+        finally{try{State=State with{History=telemetry.Record(State,sample),DiagnosticError=telemetry.Error,Recovery=automatic.State};}catch(Exception error){State=State with{DiagnosticError="Diagnostic history unavailable: "+error.Message,Recovery=automatic.State};}}
     }
-    public void Dispose(){try{if(calibration is not null)calibration.Cancel("Calibration stopped with the fan service.");controller.Emergency();}finally{hardware.Dispose();}}
+    public void Dispose(){try{if(calibration is not null)calibration.Cancel("Calibration stopped with the fan service.");controller.Emergency();}finally{hardware.Dispose();telemetry.Dispose();}}
 }
 internal sealed class ThermalService : ServiceBase {
     internal const string Name="AerisThermal";
@@ -80,6 +98,7 @@ internal sealed class ThermalService : ServiceBase {
     private readonly object gate=new();
     private volatile ServiceEngine? engine;
     private Task? worker,server;
+    private ServiceWatchdog? watchdog;
     internal ThermalService(){ServiceName=Name;CanStop=true;CanShutdown=true;CanHandlePowerEvent=true;AutoLog=false;}
     internal static void SecureDirectory(){
         var directory=Directory.CreateDirectory(DataDirectory);var security=new DirectorySecurity();security.SetAccessRuleProtection(true,false);
@@ -87,7 +106,7 @@ internal sealed class ThermalService : ServiceBase {
         security.SetOwner(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid,null));
         foreach(var sid in new[]{WellKnownSidType.LocalSystemSid,WellKnownSidType.BuiltinAdministratorsSid})security.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(sid,null),FileSystemRights.FullControl,InheritanceFlags.ContainerInherit|InheritanceFlags.ObjectInherit,PropagationFlags.None,AccessControlType.Allow));
         directory.SetAccessControl(security);
-        foreach(var name in new[]{"service.json","service.json.tmp"}){
+        foreach(var name in new[]{"service.json","service.json.tmp","service.backup.json"}){
             var file=new FileInfo(Path.Combine(DataDirectory,name));if(!file.Exists)continue;
             if((file.Attributes&FileAttributes.ReparsePoint)!=0)throw new InvalidOperationException("Service configuration files cannot be links.");
             var fileSecurity=new FileSecurity();fileSecurity.SetAccessRuleProtection(true,false);fileSecurity.SetOwner(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid,null));
@@ -95,13 +114,14 @@ internal sealed class ThermalService : ServiceBase {
             file.SetAccessControl(fileSecurity);
         }
     }
-    internal static ServiceConfiguration LoadConfiguration(){try{return Storage.Read<ServiceConfiguration>(ConfigPath)!.Validated();}catch{return ServiceConfiguration.Default;}}
+    internal static ServiceConfiguration LoadConfiguration()=>ThermalConfigurationStore.Load(DataDirectory);
     protected override void OnStart(string[] args){
         SecureDirectory();
+        watchdog=new ServiceWatchdog();
         worker=Task.Factory.StartNew(()=>{
             try{using var owner=ThermalOwnership.Acquire();try{
-                lock(gate)engine=new(new WmiHardware(),LoadConfiguration(),c=>Storage.Write(ConfigPath,c));
-                while(!stop.IsCancellationRequested){int interval;lock(gate){engine.Step();interval=engine.State.Configuration.Response.PollIntervalMs;}stop.Token.WaitHandle.WaitOne(interval);}
+                lock(gate){var saved=LoadConfiguration();ThermalConfigurationStore.Backup(DataDirectory,saved);engine=new(new WmiHardware(),saved,c=>ThermalConfigurationStore.Save(DataDirectory,c));}
+                while(!stop.IsCancellationRequested){int interval;lock(gate){engine.Step();interval=engine.State.Configuration.Response.PollIntervalMs;}watchdog?.Pulse();stop.Token.WaitHandle.WaitOne(interval);}
             }finally{lock(gate){engine?.Dispose();engine=null;}owner.ReleaseMutex();}}
             catch(Exception e){Storage.Log(e.ToString());Environment.Exit(1);}
         },CancellationToken.None,TaskCreationOptions.LongRunning,TaskScheduler.Default);
@@ -129,6 +149,7 @@ internal sealed class ThermalService : ServiceBase {
                                 case "configure":current.Configure(command.Configuration??throw new InvalidDataException("Missing configuration."));current.Step();break;
                                 case "calibration-start":current.StartCalibration();break;
                                 case "calibration-cancel":current.CancelCalibration();break;
+                                case "reset-peaks":current.ResetPeaks();break;
                                 default:throw new InvalidDataException("Unknown service operation.");
                             }
                             state=current.State;
@@ -139,15 +160,15 @@ internal sealed class ThermalService : ServiceBase {
             }catch(OperationCanceledException){}catch(Exception e){Storage.Log("Service IPC: "+e.Message);await Task.Delay(200);}
         }
     }
-    internal static async Task<string> ReadBounded(StreamReader reader,CancellationToken token){var text=new StringBuilder();var buffer=new char[1];while(text.Length<65536){int count=await reader.ReadAsync(buffer.AsMemory(),token);if(count==0 || buffer[0]=='\n')return text.ToString();text.Append(buffer[0]);}throw new InvalidDataException("Service message is too large.");}
-    protected override void OnStop(){stop.Cancel();if(worker is not null && !worker.Wait(15000))throw new System.TimeoutException("Fan control is still stopping; recovery remains armed.");server?.Wait(5000);}
+    internal static async Task<string> ReadBounded(StreamReader reader,CancellationToken token){var text=new StringBuilder();var buffer=new char[1];while(text.Length<1_048_576){int count=await reader.ReadAsync(buffer.AsMemory(),token);if(count==0 || buffer[0]=='\n')return text.ToString();text.Append(buffer[0]);}throw new InvalidDataException("Service message is too large.");}
+    protected override void OnStop(){watchdog?.Stop();stop.Cancel();if(worker is not null && !worker.Wait(15000))throw new System.TimeoutException("Fan control is still stopping; recovery remains armed.");server?.Wait(5000);watchdog?.Dispose();watchdog=null;}
     protected override void OnShutdown()=>OnStop();
-    protected override bool OnPowerEvent(PowerBroadcastStatus status){lock(gate){if(status==PowerBroadcastStatus.Suspend)engine?.Suspend();else if(status is PowerBroadcastStatus.ResumeAutomatic or PowerBroadcastStatus.ResumeSuspend or PowerBroadcastStatus.ResumeCritical)engine?.Resume();}return true;}
+    protected override bool OnPowerEvent(PowerBroadcastStatus status){if(status==PowerBroadcastStatus.Suspend)watchdog?.Pause(true);else if(status is PowerBroadcastStatus.ResumeAutomatic or PowerBroadcastStatus.ResumeSuspend or PowerBroadcastStatus.ResumeCritical)watchdog?.Pause(false);lock(gate){if(status==PowerBroadcastStatus.Suspend)engine?.Suspend();else if(status is PowerBroadcastStatus.ResumeAutomatic or PowerBroadcastStatus.ResumeSuspend or PowerBroadcastStatus.ResumeCritical)engine?.Resume();}return true;}
     internal static bool Installed{get{using var service=new ServiceController(Name);try{_ = service.Status;return true;}catch(InvalidOperationException){return false;}}}
     internal static void Install(){
         if(!Program.IsAdministrator())throw new InvalidOperationException("Administrator access is required.");
         SecureDirectory();
-        if(!File.Exists(ConfigPath)){var prefs=AppPreferences.Load();Storage.Write(ConfigPath,new ServiceConfiguration(prefs.LastMode,prefs.DetectRtx,ResponseSettings.Load(),ThermalSettings.Load()));}
+        if(!File.Exists(ConfigPath) && !File.Exists(Path.Combine(DataDirectory,"service.backup.json"))){var prefs=AppPreferences.Load();ThermalConfigurationStore.Save(DataDirectory,new ServiceConfiguration(prefs.LastMode,prefs.DetectRtx,ResponseSettings.Load(),ThermalSettings.Load()));}
         if(Installed){using var old=new ServiceController(Name);if(old.Status!=ServiceControllerStatus.Stopped){old.Stop();old.WaitForStatus(ServiceControllerStatus.Stopped,TimeSpan.FromSeconds(20));}}
         RunSc(Installed?"config":"create",Name,"binPath=","\""+Environment.ProcessPath+"\" --service","start=","auto","obj=","LocalSystem","depend=","Winmgmt","DisplayName=","Aeris Thermal Control");
         RunSc("description",Name,"Controls cooling before sign-in. The Aeris tray interface connects after sign-in.");

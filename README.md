@@ -10,7 +10,7 @@ A lightweight Windows 11 utility for fan control and four-zone keyboard lighting
 
 The installer includes the .NET runtime, an optional automatic fan service and the sign-in tray interface. See [what changed in 1.6.1](CHANGELOG.md#161--2026-12-03).
 
-**Calibration preview: 1.7.0** — [Download preview installer](https://github.com/raffsshp/aeris/releases/download/v1.7.0/Aeris-Setup-1.7.0-x64.exe) · [Preview release and checksum](https://github.com/raffsshp/aeris/releases/tag/v1.7.0). This adds hardware discovery and opt-in fan calibration for compatible Dell G15 thermal interfaces. Other G15 models remain experimental; this is not universal PC fan control. Version 1.6.1 remains the stable release.
+**Persistence and diagnostics preview: 1.8.0** — [Download preview installer](https://github.com/raffsshp/aeris/releases/download/v1.8.0/Aeris-Setup-1.8.0-x64.exe) · [Preview release and checksum](https://github.com/raffsshp/aeris/releases/tag/v1.8.0). Adds automatic fan recovery, a service-progress watchdog, persistent thermal history and GPU diagnostics alongside calibration. Other G15 models remain experimental; this is not universal PC fan control. Version 1.6.1 remains the stable release.
 
 ![Thermal dashboard](docs/images/thermal.png)
 
@@ -33,7 +33,7 @@ Both fans follow the highest selected valid temperature. The primary WMI sensor 
 
 Boost is an additional firmware request, not a direct percentage of RPM. A boost of 30 may result in a different measured speed depending on temperature, firmware and the fan. Aeris does not calculate RPM as baseline plus a fixed percentage. Positive boost uses the firmware manual-control path required by the Dell interface; **boost 0 restores the captured automatic BIOS profile** and never means turn the fans off.
 
-The selected mode changes only through an explicit mode choice. Baseline cooling, a protection fallback and external Game Shift are separate runtime states. External G/F9 maximum cooling can temporarily override the curve while the selected mode remains highlighted; releasing it resumes the curve. Protection pauses boost and displays a persistent warning without replacing the mode with Off. Select that mode again to retry after resolving the fault.
+The selected mode changes only through an explicit mode choice. Baseline cooling, a protection fallback and external Game Shift are separate runtime states. External G/F9 maximum cooling can temporarily override the curve while the selected mode remains highlighted; releasing it resumes the curve. Protection pauses boost without replacing the selection with Off. In the 1.8.0 preview, fresh stable telemetry and fan checks automatically retry the saved mode with a bounded 2/5/15/30/60-second backoff. A fan-response fault waits for observed rotation, and a failed baseline restoration must complete before positive boost resumes. Explicit Off cancels recovery. Older stable versions require an explicit mode retry.
 
 Factory curves from older releases migrate to the new zero-boost defaults. Customized points are preserved. `FirmwareBelow` in legacy JSON is retained for compatibility but no longer controls handoff; the zero-boost portion of the curve does.
 
@@ -42,6 +42,22 @@ Factory curves from older releases migrate to the new zero-boost defaults. Custo
 Independent recovery attempts to restore the previous profile after a crash or expired heartbeat. The last explicitly selected fan mode is restored at startup and stays selected throughout baseline cooling, Game Shift and protection fallback. The default on a fresh installation is **Off / BIOS**. Suspension restores BIOS control temporarily and resumes the selected mode after wake.
 
 With the optional **Aeris Thermal Control** Windows service installed, cooling starts before sign-in and continues when the interface exits. The interface sends settings to the service; only one Aeris controller owns the fans. Without the service, exiting Aeris restores the original profile.
+
+## Persistent control and diagnostics preview
+
+The automatic service keeps controlling fans independently of the tray. An independent recovery process restores the captured BIOS profile if its controller stops responding. A separate supervisor monitors actual service-worker progress: after 55 seconds without progress it may terminate only the verified Aeris service process, allowing the configured Windows recovery actions to restart it with saved settings. Suspend and intentional shutdown do not trigger a restart. A last-good `service.backup.json` protects selection after a damaged primary configuration. Persistent hardware failures remain protected; a watchdog cannot repair a failed fan or driver.
+
+The thermal graph retains **five minutes of real observations** in the service and restores recent cached history when it restarts. Closing/reopening the interface does not reset it. CPU, GPU, firmware and average fan RPM use separate labeled lines; temperatures use 0–125 °C and RPM uses 0–7,000. Missing readings create gaps. CPU/GPU peak readings include timestamps; **Diagnostics → Reset peaks** starts a new maximum window without deleting the graph. A fresh installation accumulates observations rather than inventing earlier data.
+
+Optional CPU Tctl/Tdie or Package, GPU hot spot and memory-junction readings come from an already-running HWiNFO instance with **Shared Memory Support** enabled. HWiNFO must remain open and its sharing feature may expire depending on its license. Aeris does not install HWiNFO or a sensor driver. Unavailable CPU data falls back to an explicitly labeled firmware reading; GPU memory availability depends on the hardware. Valid auxiliary temperatures participate in the highest-temperature curve input. [HWiNFO licensing](https://www.hwinfo.com/licenses/), [MIT shared-memory reader](https://github.com/Seraksab/Hwinfo.SharedMemory.Net).
+
+**Diagnostics** shows GPU wattage, requested/effective power limits, utilization, graphics/memory clocks, P-state and reported clock-limitation flags when NVML supports them. Unsupported values say **Unavailable**. A software power-cap flag alone is not proof of an abnormal 45 W lock or its cause. **Export diagnostics** saves a JSON report with current readings, history and controller state. The service records local `diagnostics.jsonl` plus one previous file, each bounded around 4 MiB, and `history.json` in `%PROGRAMDATA%\Aeris`. Recording is asynchronous and best effort; recording failures do not pause fan control. [NVML device queries](https://docs.nvidia.com/deploy/nvml-api/latest/api/group__nvmlDeviceQueries.html).
+
+Setup warns when AWCCService or OCControlService is enabled/configured; Diagnostics checks running or automatic services. Stop and disable the competing application's service, or uninstall AWCC/OC Controls before using custom boost. Setup does not change Dell services automatically. Preserve the required firmware/WMI drivers. Other controllers can still conflict, and detection does not establish the cause of a GPU power limit.
+
+![Thermal history preview with simulated readings](docs/images/thermal-history.png)
+
+The 1.8.0 candidate passed **207 application checks**. Its isolated installer verified **258 payload files**, ran **118 installed core checks** and uninstalled without altering the existing startup task or Start menu shortcut. Automatic recovery and supervisor deadlines were tested with simulated faults and virtual time; deliberate termination of a hung production service and long-duration hardware testing remain separate validation.
 
 ## Hardware calibration preview
 

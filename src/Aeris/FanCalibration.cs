@@ -24,7 +24,7 @@ internal sealed class FanCalibration {
         if(!device.ProtocolVerified)return device.Reason??"This thermal protocol is not supported for calibration.";
         if(!ac)return "Connect AC power before calibrating.";
         if(!sample.Principal.Valid(now))return "A valid firmware temperature is required before calibration.";
-        if(sample.Principal.Value>65 || sample.Gpu.Valid(now) && sample.Gpu.Value>60)return "Close games and let the notebook cool below 65 C (firmware) and 60 C (GPU) before calibrating.";
+        if(sample.Principal.Value>65 || sample.Cpu?.Valid(now)==true && sample.Cpu.Value>65 || sample.Gpu.Valid(now) && sample.Gpu.Value>60)return "Close games and let the notebook cool below 65 C (CPU/firmware) and 60 C (GPU) before calibrating.";
         if(sample.Fans.Length!=2 || !sample.Fans.Select(f=>f.Id).Order().SequenceEqual(device.Fans.Select(f=>f.Id).Order()))return "Fan discovery changed. Identify the hardware again.";
         return null;
     }
@@ -44,7 +44,7 @@ internal sealed class FanCalibration {
         try{
             if(recovery.WasRestored)throw new InvalidOperationException("Independent recovery interrupted calibration.");
             if(!onAc())throw new InvalidOperationException("AC power was disconnected. Calibration stopped.");
-            if(!sample.Principal.Valid(now) || sample.Principal.Value>75 || sample.Gpu.Valid(now) && sample.Gpu.Value>72)throw new InvalidOperationException("Temperature safety limit reached or telemetry is unavailable. Calibration stopped.");
+            if(!sample.Principal.Valid(now) || sample.Principal.Value>75 || sample.Cpu?.Valid(now)==true && sample.Cpu.Value>75 || sample.Gpu.Valid(now) && sample.Gpu.Value>72 || sample.GpuHotspot?.Valid(now)==true && sample.GpuHotspot.Value>85 || sample.GpuMemory?.Valid(now)==true && sample.GpuMemory.Value>90)throw new InvalidOperationException("Temperature safety limit reached or telemetry is unavailable. Calibration stopped.");
             if(now-started>TimeSpan.FromMinutes(7))throw new InvalidOperationException("Calibration exceeded its time limit.");
             if(!sample.Fans.Select(f=>f.Id).Order().SequenceEqual(State.Device.Fans.Select(f=>f.Id).Order()) || sample.Fans.Any(f=>f.Rpm is <0 or >20000))throw new InvalidOperationException("Fan telemetry no longer matches the discovered hardware.");
             var phase=phases[index];

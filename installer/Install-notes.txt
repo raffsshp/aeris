@@ -1,13 +1,23 @@
 AERIS
 Your system. Cooler.
 
-Aeris 1.7.0 preview is a personal Windows 11 x64 utility with fan calibration for compatible Dell G15 thermal interfaces.
+Aeris 1.8.0 preview is a personal Windows 11 x64 utility with persistent fan control, diagnostics and calibration for compatible Dell G15 thermal interfaces.
 The installer includes the .NET runtime; no separate runtime installation is required.
 
 FAN CONTROL
 Off / BIOS returns cooling to the captured firmware profile. Auto uses a temperature-to-boost curve: zero through 50 C, boost 30 at 80 C, and boost 100 at 90 C by default. Turbo uses an aggressive curve with a configurable Game Shift threshold. Max maintains native Game Shift maximum cooling. Edit the points in Settings.
 
-Aeris remembers the last selected fan mode and keeps it highlighted during baseline cooling, external Game Shift and protection fallback. A protection warning remains visible until you explicitly retry the selected mode. The fresh-install default is Off / BIOS. Closing the window keeps it in the system tray. With the service installed, exiting the interface leaves fan control running. Off / BIOS stops custom control. Without the service, exit restores the previous thermal profile. Independent recovery also handles an unresponsive or terminated parent process. Avoid running another active fan controller at the same time.
+Aeris remembers the last selected fan mode and keeps it highlighted during baseline cooling, external Game Shift and protection fallback. After a transient fault it checks fresh sensors and fan response, then automatically retries the selected mode with a bounded 2/5/15/30/60-second backoff. Persistent faults remain protected. A stalled fan must report rotation before automatic retry. Explicit Off cancels boost recovery. A last-good configuration copy protects startup selection from a damaged primary file. The fresh-install default is Off / BIOS. Closing the window keeps it in the system tray. With the service installed, exiting the interface leaves fan control running. Without the service, exit restores the previous thermal profile.
+
+The independent recovery process restores the captured BIOS profile after a missing heartbeat. A separate service supervisor checks actual worker progress: after 55 seconds without progress it can terminate only the verified Aeris service process, allowing Windows service recovery to restart it with the saved settings. Intentional stop and suspend are excluded. Hardware or persistent driver failures can still prevent control; watchdogs do not bypass protection.
+
+CONTROLLER CONFLICTS
+Setup warns when AWCCService or OCControlService is configured and enabled. Before using custom boost, stop and disable the competing application's service, or uninstall AWCC/OC Controls. Diagnostics also warns about running or automatic services. Setup does not change Dell services automatically; retain required firmware/WMI drivers. The check identifies potential conflicts, not a proven cause of a GPU power limit.
+
+HISTORY AND DIAGNOSTICS
+The service retains a real five-minute chart history independently of the tray window. CPU, GPU, firmware and mean fan RPM have separate lines and labeled scales. Peak temperatures include timestamps; Reset peaks starts a new maximum window without clearing the graph. CPU Tctl/Tdie or Package, GPU hot spot and memory junction are optional read-only HWiNFO shared-memory sources. Enable Shared Memory Support in HWiNFO. When unavailable, Aeris labels the firmware sensor correctly and does not invent CPU or memory temperatures. Valid auxiliary temperatures participate in the highest-temperature policy.
+
+Diagnostics displays NVML GPU power, requested/effective limits, utilization, clocks, P-state and reported limitation flags where supported. Unsupported values say Unavailable. Export diagnostics saves a JSON report. The service records bounded local JSONL logs and history in ProgramData\Aeris on a separate writer; diagnostic storage failures do not pause cooling. The history uses observed samples, not fabricated pre-start values.
 
 APPEARANCE
 The theme icon cycles System, Light and Dark with one click. System is the default and follows Windows.

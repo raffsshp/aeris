@@ -14,6 +14,8 @@ public static class SelfTests {
         void Reject(Action action){bool rejected=false;try{action();}catch{rejected=true;}Assert(rejected,"The invalid operation was accepted");}
         StorageTests.Run(Test,Assert);
         CalibrationTests.Run(Test,Assert);
+        TelemetryTests.Run(Test,Assert);
+        RecoveryTests.Run(Test,Assert);
         Test("UI instance guard admits one owner and activates followers",()=>{
             string name=@"Global\Aeris.Test.Instance."+Guid.NewGuid().ToString("N");
             using(var owner=new UiInstanceGuard(name)){Assert(owner.First);System.Threading.Tasks.Task.Run(()=>{using var follower=new UiInstanceGuard(name);Assert(!follower.First);}).GetAwaiter().GetResult();}
@@ -67,7 +69,7 @@ public static class SelfTests {
             var reply=ServiceClient.Send(ServiceConfiguration.Default with{Mode=ThermalMode.Turbo},name);server.GetAwaiter().GetResult();Assert(reply.Mode==ThermalMode.Turbo && reply.Configuration.Mode==ThermalMode.Turbo);
         });
         Test("Service pipe messages are bounded",()=>{
-            using var stream=new MemoryStream(System.Text.Encoding.UTF8.GetBytes(new string('x',65537)));using var reader=new StreamReader(stream);
+            using var stream=new MemoryStream(System.Text.Encoding.UTF8.GetBytes(new string('x',1_048_577)));using var reader=new StreamReader(stream);
             Reject(()=>ThermalService.ReadBounded(reader,System.Threading.CancellationToken.None).GetAwaiter().GetResult());
         });
         Test("Service rejects invalid configuration before saving or writing",()=>{

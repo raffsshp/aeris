@@ -25,6 +25,7 @@ foreach($framework in $runtime.runtimeOptions.includedFrameworks){
     }
 }
 Copy-Item -LiteralPath (Join-Path $root 'installer\Install-notes.txt') -Destination (Join-Path $publishDirectory 'README.txt') -Force
+Copy-Item -LiteralPath (Join-Path $root 'licenses\Hwinfo.SharedMemory.Net-LICENSE.txt') -Destination $licenseDirectory -Force
 if(-not $SkipTests){& (Join-Path $root 'tests\Test-Aeris.ps1') -ExecutablePath (Join-Path $publishDirectory 'Aeris.exe')}
 if(-not $CompilerPath){$CompilerPath=Join-Path $root '.tools\inno\ISCC.exe'}
 if(-not(Test-Path -LiteralPath $CompilerPath)){throw 'Specify -CompilerPath with the ISCC.exe from Inno Setup 6.7 or newer.'}

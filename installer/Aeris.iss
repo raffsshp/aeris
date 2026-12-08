@@ -1,5 +1,5 @@
 #ifndef AppVersion
-#define AppVersion "1.7.0"
+#define AppVersion "1.8.0"
 #endif
 [Setup]
 #ifdef InstallerVerification
@@ -78,6 +78,33 @@ Filename: "{app}\Aeris.exe"; Parameters: "--service-remove"; Flags: runhidden wa
 #endif
 
 [Code]
+var ConflictPage: TOutputMsgWizardPage;
+    ConflictingServices: String;
+
+procedure InitializeWizard;
+var StartValue: Cardinal; ServiceName: String; Index: Integer;
+begin
+  ConflictingServices := '';
+#ifndef InstallerVerification
+  for Index := 0 to 1 do begin
+    if Index = 0 then ServiceName := 'AWCCService' else ServiceName := 'OCControlService';
+    if RegQueryDWordValue(HKLM, 'SYSTEM\CurrentControlSet\Services\' + ServiceName, 'Start', StartValue) then
+      if StartValue <> 4 then ConflictingServices := ConflictingServices + ServiceName + #13#10;
+  end;
+#endif
+  ConflictPage := CreateOutputMsgPage(wpInfoBefore, 'Avoid competing thermal controllers',
+    'Configured Alienware application services were detected.',
+    ConflictingServices + #13#10 + 'Before using custom fan boost, stop these services and disable their automatic startup, or uninstall the competing Alienware Command Center / OC Controls application.' + #13#10#13#10 +
+    'Setup does not change Dell services automatically. Keep the firmware/WMI drivers required by your notebook. Aeris also checks for running or automatic AWCC/OC Controls services and displays a warning in Diagnostics.' + #13#10#13#10 +
+    'This identifies a potential conflict; it does not prove the cause of a GPU power limit.');
+  if ConflictingServices <> '' then Log('Potential thermal-controller conflicts: ' + ConflictingServices);
+end;
+
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+  Result := (PageID = ConflictPage.ID) and (ConflictingServices = '');
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var ResultCode: Integer;
 begin

@@ -25,6 +25,7 @@ public static class Program {
             CultureInfo.DefaultThreadCurrentUICulture=CultureInfo.GetCultureInfo("en-US");
             FrameworkElement.LanguageProperty.OverrideMetadata(typeof(FrameworkElement),new FrameworkPropertyMetadata(XmlLanguage.GetLanguage("en-US")));
             if(args.Contains("--service")){System.ServiceProcess.ServiceBase.Run(new ThermalService());return 0;}
+            if(args.Length==4 && args[0]=="--service-watchdog")return ServiceWatchdog.Run(int.Parse(args[1]),long.Parse(args[2]),args[3]);
             if(args.Contains("--service-install")){ThermalService.Install();return 0;}
             if(args.Contains("--service-remove")){ThermalService.Remove();return 0;}
             if(args.Contains("--service-stop")){ThermalService.StopInstalled();return 0;}
@@ -83,6 +84,7 @@ public static class Program {
                 Process.Start(start);return 0;
             }
             if(args.Length==2 && args[0]=="--fan-capabilities-probe"){using var hardware=new WmiHardware();Storage.Write(Path.GetFullPath(args[1]),hardware.DescribeCapabilities());return 0;}
+            if(args.Length==2 && args[0]=="--thermal-capture")return ThermalCapture.Run(Path.GetFullPath(args[1]));
             if(args.Length==2 && args[0]=="--service-integration-test")return ServiceIntegrationTests.Run(args[1]);
             if(args.Length==2 && args[0]=="--service-native-probe")return NativeSustainProbe.Run(args[1]);
             if(args.Length==2 && args[0]=="--service-state"){Storage.Write(Path.GetFullPath(args[1]),new{ClientVersion=Version,State=ServiceClient.Send(),TrayStartupEnabled=Startup.Enabled});return 0;}
@@ -102,12 +104,12 @@ public static class Program {
             using var quit=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\Aeris.Quit."+suffix);
             if(!first){show.Set();return 0;}
             if(args.Length==2 && args[0]=="--fan-hardware-probe"){using var owner=ThermalOwnership.Acquire();try{return FanHardwareProbe.Run(Path.GetFullPath(args[1]));}finally{owner.ReleaseMutex();}}
-            if(!demo)Storage.Log($"Aeris 1.7.0 started: {Environment.ProcessPath}");
+            if(!demo)Storage.Log($"Aeris 1.8.0 started: {Environment.ProcessPath}");
             var app=new System.Windows.Application {ShutdownMode=ShutdownMode.OnExplicitShutdown};
             app.DispatcherUnhandledException+=(_,e)=>{Storage.Log(e.Exception.ToString());System.Windows.MessageBox.Show(e.Exception.Message,"Aeris");e.Handled=true;};
             using var testService=args.Contains("--service-ui-self-test")?new ServiceEngine(new DemoHardware(),new(ThermalMode.Auto,true,new(),ThermalSettings.Default),_=>{},true,()=>true,_=>{}):null;
             Func<ServiceConfiguration?,System.Threading.Tasks.Task<ServiceState>>? testTransport=testService is null?null:configuration=>System.Threading.Tasks.Task.Run(()=>{lock(testService){if(configuration is not null)testService.Configure(configuration);testService.Step();return testService.State;}});
-            var window=new MainWindow(demo,show,quit,args.Contains("--startup-self-test")?new AppPreferences(ThermalMode.Max):null,testTransport,globalShow,globalQuit,testService is null?null:action=>System.Threading.Tasks.Task.Run(()=>{lock(testService){if(action=="calibration-start")testService.StartCalibration();else if(action=="calibration-cancel")testService.CancelCalibration();return testService.State;}}));
+            var window=new MainWindow(demo,show,quit,args.Contains("--startup-self-test")?new AppPreferences(ThermalMode.Max):null,testTransport,globalShow,globalQuit,testService is null?null:action=>System.Threading.Tasks.Task.Run(()=>{lock(testService){if(action=="calibration-start")testService.StartCalibration();else if(action=="calibration-cancel")testService.CancelCalibration();else if(action=="reset-peaks")testService.ResetPeaks();return testService.State;}}));
             if(args.Contains("--keyboard"))window.MainTabs.SelectedIndex=1;
             if(args.Contains("--calibration"))window.MainTabs.SelectedIndex=2;
             app.MainWindow=window;

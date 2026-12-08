@@ -16,10 +16,10 @@ From the repository root:
 
 The script reads the project version, regenerates branding, publishes a self-contained win-x64 application, copies runtime license notices, runs application tests, compiles the English installer and writes checksums.
 
-Outputs for 1.7.0:
+Outputs for 1.8.0:
 
-- `dist/Aeris-1.7.0/`: self-contained application.
-- `dist/Aeris-Setup-1.7.0-x64.exe`: installer.
+- `dist/Aeris-1.8.0/`: self-contained application.
+- `dist/Aeris-Setup-1.8.0-x64.exe`: installer.
 - `dist/SHA256SUMS.txt`: installer checksum.
 
 Use `-SkipTests` only when packaging an already-validated build. Interactive UI tests require an available Windows desktop.
@@ -27,7 +27,7 @@ Use `-SkipTests` only when packaging an already-validated build. Interactive UI 
 Application-only build:
 
 ```powershell
-dotnet publish src/Aeris/Aeris.csproj -c Release -r win-x64 --self-contained true -o dist/Aeris-1.7.0
+dotnet publish src/Aeris/Aeris.csproj -c Release -r win-x64 --self-contained true -o dist/Aeris-1.8.0
 ```
 
 `./scripts/Start-Aeris.ps1` launches the current release and gracefully replaces an older instance.
@@ -35,7 +35,7 @@ dotnet publish src/Aeris/Aeris.csproj -c Release -r win-x64 --self-contained tru
 ## Application tests
 
 ```powershell
-./tests/Test-Aeris.ps1 -ExecutablePath ./dist/Aeris-1.7.0/Aeris.exe
+./tests/Test-Aeris.ps1 -ExecutablePath ./dist/Aeris-1.8.0/Aeris.exe
 ```
 
 This runs domain tests, WPF UI tests, independent recovery and tray/single-instance/shutdown checks using simulated hardware and a separate demo instance namespace. It does not change live cooling or lighting.
@@ -43,7 +43,7 @@ This runs domain tests, WPF UI tests, independent recovery and tray/single-insta
 Core tests on a Windows build agent:
 
 ```powershell
-$process = Start-Process ./dist/Aeris-1.7.0/Aeris.exe -ArgumentList '--self-test diagnostics/core.json' -Wait -PassThru
+$process = Start-Process ./dist/Aeris-1.8.0/Aeris.exe -ArgumentList '--self-test diagnostics/core.json' -Wait -PassThru
 if ($process.ExitCode -ne 0) { throw 'Core tests failed.' }
 ```
 
@@ -70,7 +70,7 @@ Reports go to the ignored `diagnostics/` directory. Explicit display software-di
 Read-only discovery for the calibration preview:
 
 ```powershell
-$process = Start-Process ./dist/Aeris-1.7.0/Aeris.exe -ArgumentList '--hardware-discovery diagnostics/device.json' -Verb RunAs -WindowStyle Hidden -Wait -PassThru
+$process = Start-Process ./dist/Aeris-1.8.0/Aeris.exe -ArgumentList '--hardware-discovery diagnostics/device.json' -Verb RunAs -WindowStyle Hidden -Wait -PassThru
 Get-Content ./diagnostics/device.json
 ```
 

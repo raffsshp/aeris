@@ -59,7 +59,7 @@ public static class UiTests {
             Check("Window opens with simulated readings",Field<TextBlock>("PrincipalValue").Text=="54°" && Field<TextBlock>("GpuValue").Text=="44°");
             Check("Temperature and RPM labels inherit readable tab colors",new[]{Field<TextBlock>("PrincipalValue"),Field<TextBlock>("GpuValue"),Field<TextBlock>("Fan1Value"),Field<TextBlock>("Fan2Value")}.All(t=>((SolidColorBrush)t.Foreground).Color==((SolidColorBrush)window.FindResource("TextBrush")).Color));
             Check("System tray icon is active",Field<Forms.NotifyIcon>("tray").Visible);
-            Check("Branding and temperature history render",window.Title=="Aeris" && Field<System.Windows.Shapes.Polyline>("HistoryLine").Points.Count>2);
+            Check("Branding and restored temperature history render",window.Title=="Aeris" && !Field<System.Windows.Shapes.Path>("HistoryLine").Data.IsEmpty());
             Check("Startup changes are disabled in demo mode",!Field<CheckBox>("StartupToggle").IsEnabled);
             Check("Window borders support native resizing",window.ResizeMode==ResizeMode.CanResize && System.Windows.Shell.WindowChrome.GetWindowChrome(window).ResizeBorderThickness.Left>=6);
             Check("Empty header area behaves as a native caption",HitTest(window,window.PointToScreen(new Point(450,40)))==2);
@@ -105,7 +105,10 @@ public static class UiTests {
             var picker=new ColorPickerWindow(window,((SolidColorBrush)window.FindResource("Mint")).Color);picker.HexInput.Text="#0C22FF";
             Check("English color picker synchronizes HEX and RGB",picker.SelectedColor==Color.FromRgb(12,34,255) && picker.ApplyButton.IsEnabled);
             picker.HexInput.Text="#GG0000";Check("English color picker rejects invalid HEX",!picker.ApplyButton.IsEnabled);picker.Close();
-            var tabs=Field<TabControl>("MainTabs");Check("Thermal Keyboard and Calibration tabs are exposed without Displays",tabs.Items.Count==3 && tabs.Items.Cast<TabItem>().All(t=>!((string)t.Header).Contains("Display")));
+            var tabs=Field<TabControl>("MainTabs");Check("Thermal Keyboard Calibration and Diagnostics tabs are exposed without Displays",tabs.Items.Count==4 && tabs.Items.Cast<TabItem>().All(t=>!((string)t.Header).Contains("Display")));
+            Check("CPU and GPU peaks and separate temperature series are visible",Field<TextBlock>("PrincipalPeak").Text.Contains("Peak") && Field<TextBlock>("GpuPeak").Text.Contains("°C") && !Field<System.Windows.Shapes.Path>("GpuHistoryLine").Data.IsEmpty() && !Field<System.Windows.Shapes.Path>("CpuHistoryLine").Data.IsEmpty());
+            var diagnostics=Field<DiagnosticsPanel>("DiagnosticsView");diagnostics.Render(new DemoHardware().Read(true),null,null,Array.Empty<ConflictService>(),null,false);Check("Diagnostics distinguishes effective power limits and optional sensors",diagnostics.PowerText.Text.Contains("Effective limit") && diagnostics.SensorsText.Text.Contains("Hot spot") && diagnostics.ReasonsText.Text.Contains("Software power cap"));
+            diagnostics.Render(new DemoHardware().Read(false),null,null,Array.Empty<ConflictService>(),null,false);Check("Paused GPU diagnostics are unavailable rather than zero",diagnostics.ReasonsText.Text=="Unavailable");
             var calibration=Field<CalibrationPanel>("CalibrationView");
             var device=new DemoHardware().Discover();var sample=new DemoHardware().Read(true);
             calibration.Render(device,null,sample,true,true);

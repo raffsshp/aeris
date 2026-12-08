@@ -10,7 +10,7 @@ public record Fan(int Id, int SensorId, int Rpm, int Boost, int MaxRpm);
 public record Reading(double? Value, DateTimeOffset At) {
     public bool Valid(DateTimeOffset now) => Value is >= 10 and <= 125 && now - At < TimeSpan.FromSeconds(15) && At <= now.AddSeconds(3);
 }
-public record Snapshot(Reading Principal, Reading Gpu, Fan[] Fans, int Profile, DateTimeOffset At, string? Notice = null);
+public record Snapshot(Reading Principal, Reading Gpu, Fan[] Fans, int Profile, DateTimeOffset At, string? Notice = null, Reading? Cpu=null, Reading? GpuHotspot=null, Reading? GpuMemory=null, GpuDiagnostics? Diagnostics=null, string? CpuSource=null);
 public record RestorePoint(int Profile, Dictionary<int,int> Boosts);
 public record Journal(int ParentId, RestorePoint Original, DateTimeOffset Heartbeat, bool Restored = false);
 public enum ThermalMode { Firmware=0, Auto=1, Max=2, Turbo=3, Curve=Auto, Boost=Max }
@@ -33,6 +33,7 @@ public interface IThermalHardware : IDisposable {
     void SetBoost(int fanId, int boost);
     void Restore(RestorePoint point);
 }
+internal interface IReconnectableHardware {void Reconnect();}
 public static class Storage {
     private static readonly object writeGate=new();
     public static string DirectoryPath { get; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Aeris");
@@ -96,11 +97,13 @@ public sealed class FanPolicy {
         if((now-pendingSince).TotalMilliseconds>=delay){last=target;direction=0;}
         return last;
     }
-    public static double Hottest(Snapshot sample,bool includeGpu){
-        var now=DateTimeOffset.Now;
+    public static double Hottest(Snapshot sample,bool includeGpu,DateTimeOffset? at=null){
+        var now=at??DateTimeOffset.Now;
         if(!sample.Principal.Valid(now))throw new InvalidOperationException("Primary sensor unavailable. Control returned to the firmware.");
         if(includeGpu && !sample.Gpu.Valid(now))throw new InvalidOperationException("RTX reading unavailable. Control returned to the firmware.");
-        return Math.Max(sample.Principal.Value!.Value,includeGpu?sample.Gpu.Value!.Value:0);
+        double hottest=Math.Max(sample.Principal.Value!.Value,sample.Cpu?.Valid(now)==true?sample.Cpu.Value!.Value:0);
+        if(includeGpu)foreach(var reading in new[]{sample.Gpu,sample.GpuHotspot,sample.GpuMemory})if(reading?.Valid(now)==true)hottest=Math.Max(hottest,reading.Value!.Value);
+        return hottest;
     }
 }
 
@@ -145,7 +148,7 @@ public sealed class ThermalController {
                 ExternalOverride=true;nativeMaximum=true;applied=100;if(original is not null)pulse(false);return;
             }
             takeoverRequested=false;
-            double hottest=Mode==ThermalMode.Max?0:FanPolicy.Hottest(sample,gpu);
+            double hottest=Mode==ThermalMode.Max?0:FanPolicy.Hottest(sample,gpu,now);
             if(sample.Fans.Length!=2 || sample.Fans.Select(f=>f.Id).Distinct().Count()!=2 || sample.Fans.Any(f=>f.Id is <1 or >255))throw new InvalidOperationException("Both fans must be available.");
             if(Mode==ThermalMode.Turbo){if(hottest>=curves.TurboMaximumAt)turboLatched=true;else if(hottest<=curves.TurboMaximumAt-curves.TurboHysteresis)turboLatched=false;}
             var selectedCurve=Mode==ThermalMode.Turbo?curves.Turbo:curves.Auto;
@@ -171,7 +174,7 @@ public sealed class ThermalController {
             else if(applied!=target || sample.Fans.Any(f=>f.Boost!=target)){foreach(var fan in sample.Fans)hardware.SetBoost(fan.Id,target);applied=target;}
             stoppedSamples=sample.Fans.Any(f=>f.Rpm==0)?stoppedSamples+1:0;
             if(stoppedSamples==0)stoppedSince=null;else stoppedSince??=now;
-            if(stoppedSamples>=2 && now>=rpmGraceUntil && now-stoppedSince!.Value>=TimeSpan.FromSeconds(2))throw new InvalidOperationException("A fan did not respond. Custom boost is paused; your selected mode is preserved.");
+            if(stoppedSamples>=2 && now>=rpmGraceUntil && now-stoppedSince!.Value>=TimeSpan.FromSeconds(2))throw new FanResponseException("A fan did not respond. Custom boost is paused; your selected mode is preserved.");
             pulse(false);
         }catch(Exception e){Pause(e.Message);throw;}
     }

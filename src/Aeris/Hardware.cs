@@ -8,16 +8,19 @@ using System.Runtime.InteropServices;
 
 namespace Aeris;
 
-public sealed class WmiHardware : IThermalHardware, INativeMaximumHardware, ICalibrationHardware {
+public sealed class WmiHardware : IThermalHardware, INativeMaximumHardware, ICalibrationHardware, IReconnectableHardware {
     private dynamic? service;
     private dynamic? device;
     private readonly List<int> profiles = new();
     private readonly Dictionary<int,(int Sensor,int Max)> metadata=new();
     private Reading gpu = new(null,DateTimeOffset.MinValue);
     private readonly NvidiaSensor nvidiaSensor = new();
+    private readonly HwinfoSensors auxiliary = new();
     private bool disposed,calibrationAuthorized,calibrationAccepted,gameShiftMethod;
     private int[] fanIds=Array.Empty<int>();
     private CalibrationDevice? discovered;
+    private CalibrationDevice? inventory;
+    public void Reconnect(){ObjectDisposedException.ThrowIf(disposed,this);nvidiaSensor.Dispose();DisposeCom();discovered=inventory;calibrationAuthorized=false;}
     public CalibrationDevice Discover(){try{Initialize();}catch(Exception error){discovered=(discovered??HardwareInventory.Read()) with{ProtocolVerified=false,CalibrationRequired=true,Reason=error.Message};}return discovered!;}
     public IDisposable AuthorizeCalibration(){var device=Discover();if(!device.ProtocolVerified)throw new NotSupportedException(device.Reason);calibrationAuthorized=true;return new CalibrationAuthorization(()=>calibrationAuthorized=false);}
     public void AcceptCalibration(CalibrationReport report){if(discovered is null || !CalibrationStore.Matches(report,discovered.Fingerprint))throw new InvalidOperationException("Calibration does not match this hardware and BIOS.");calibrationAccepted=true;discovered=discovered with{CalibrationRequired=false,Reason=null};}
@@ -27,7 +30,7 @@ public sealed class WmiHardware : IThermalHardware, INativeMaximumHardware, ICal
         dynamic locator=Activator.CreateInstance(Type.GetTypeFromProgID("WbemScripting.SWbemLocator")!)!;
         dynamic? cim=null;
         try {
-            discovered??=HardwareInventory.Read();
+            discovered??=inventory??=HardwareInventory.Read();
             if(!HardwareInventory.IsCandidate(discovered))throw new NotSupportedException("Fan calibration currently supports compatible Dell G15 Alienware WMI interfaces. Other computers remain unsupported for fan writes.");
             service=locator.ConnectServer(".",@"root\wmi"); service.Security_.ImpersonationLevel=3;
             dynamic instances=service.ExecQuery("SELECT * FROM AWCCWmiMethodFunction");
@@ -91,7 +94,9 @@ public sealed class WmiHardware : IThermalHardware, INativeMaximumHardware, ICal
         string? notice=null;
         if(nvidia) { gpu=nvidiaSensor.Read();if(!gpu.Valid(DateTimeOffset.Now))notice="RTX reading unavailable. Optimus may suspend the GPU."; }
         else nvidiaSensor.Dispose();
-        return new(principal,nvidia?gpu:new(null,DateTimeOffset.Now),fans,Get(11),DateTimeOffset.Now,notice);
+        string model=discovered!.Gpu.Split(" / ").FirstOrDefault(name=>name.Contains("NVIDIA",StringComparison.OrdinalIgnoreCase))??"";
+        var extra=auxiliary.Read(model);
+        return new(principal,nvidia?gpu:new(null,DateTimeOffset.Now),fans,Get(11),DateTimeOffset.Now,notice,extra.Cpu,nvidia?extra.Hotspot:null,nvidia?extra.Memory:null,nvidia?nvidiaSensor.Diagnostics:null,extra.CpuSource);
     }
     public bool NativeMaximumAvailable {get{Initialize();return profiles.Contains(171) && gameShiftMethod;}}
     public void EnterNativeMaximum(){
@@ -125,7 +130,7 @@ public sealed class WmiHardware : IThermalHardware, INativeMaximumHardware, ICal
         if(Get(11)!=point.Profile) throw new InvalidOperationException("Could not confirm restoration of the original profile.");
     }
     private void DisposeCom() { if(device is not null) {Marshal.FinalReleaseComObject(device);device=null;} if(service is not null){Marshal.FinalReleaseComObject(service);service=null;}profiles.Clear();metadata.Clear();fanIds=Array.Empty<int>(); }
-    public void Dispose(){nvidiaSensor.Dispose();DisposeCom();disposed=true;}
+    public void Dispose(){nvidiaSensor.Dispose();auxiliary.Dispose();DisposeCom();disposed=true;}
 }
 
 public sealed class DemoHardware : IThermalHardware, ICalibrationHardware {
@@ -133,7 +138,7 @@ public sealed class DemoHardware : IThermalHardware, ICalibrationHardware {
     public IDisposable AuthorizeCalibration()=>new CalibrationAuthorization(()=>{});
     public void AcceptCalibration(CalibrationReport report){}
     public int Profile=160; public Dictionary<int,int> Boosts=new(){{50,0},{51,0}};
-    public Snapshot Read(bool nvidia)=>new(new(54,DateTimeOffset.Now),new(nvidia?44:null,DateTimeOffset.Now),new[]{new Fan(50,1,2200,Boosts[50],5000),new Fan(51,6,2500,Boosts[51],5000)},Profile,DateTimeOffset.Now);
+    public Snapshot Read(bool nvidia)=>new(new(54,DateTimeOffset.Now),new(nvidia?44:null,DateTimeOffset.Now),new[]{new Fan(50,1,2200,Boosts[50],5000),new Fan(51,6,2500,Boosts[51],5000)},Profile,DateTimeOffset.Now,Cpu:new(54,DateTimeOffset.Now),CpuSource:"Demo · CPU package",Diagnostics:nvidia?new(DateTimeOffset.Now,86,115,130,88,1800,7000,0,4,NvidiaSensor.DecodeReasons(4)):null,GpuHotspot:nvidia?new(51,DateTimeOffset.Now):null);
     public RestorePoint Capture()=>new(Profile,new(Boosts));
     public void SetManual()=>Profile=0;
     public void SetBoost(int id,int boost)=>Boosts[id]=boost;
