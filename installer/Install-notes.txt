@@ -1,7 +1,7 @@
 AERIS
 Your system. Cooler.
 
-Aeris 1.8.0 preview is a personal Windows 11 x64 utility with persistent fan control, diagnostics and calibration for compatible Dell G15 thermal interfaces.
+Aeris 1.8.0 is a personal Windows 11 x64 utility with persistent fan control, diagnostics and calibration for compatible Dell G15 thermal interfaces.
 The installer includes the .NET runtime; no separate runtime installation is required.
 
 FAN CONTROL
@@ -34,15 +34,15 @@ Install from your own administrator account. The optional fan service starts aut
 VALIDATION
 Native Game Shift, fan RPM and profile restoration were tested on a Dell G15 5525 with BIOS 1.28.0 and RTX 3060 Laptop GPU. Other Dell G15 variants with a matching thermal protocol are experimental and require calibration before custom boost. Unsupported protocols receive no fan writes. Lighting still requires the supported AW-ELC controller. Boost 0-100 is an additional firmware request, not an RPM percentage. Boost 0 restores the captured BIOS profile; the fans may keep spinning. A boost of 30 does not imply 30% RPM. Customized curves may end below 100. Motor acceleration takes time even when the maximum command is sent immediately.
 
-CALIBRATION PREVIEW
+CALIBRATION
 Open Calibration with the fan service installed. Discovery identifies CPU, GPU, BIOS, fan IDs and available profiles without changing cooling. Close games, connect AC and cool below 65 C on the firmware sensor and 60 C on the GPU. Click Start calibration to measure BIOS baseline, boost 10-100 in steps of 10 and native Game Shift when available. Allow 3-6 minutes. Peak and sustained RPM are separate measurements; unstable points are marked. Cancel calibration restores the captured baseline before the saved mode resumes. Heat, AC loss, missing firmware telemetry or interference stops the test. Failed restoration exposes Retry restoration and keeps independent recovery armed.
 
 Complete measurements are saved against the machine, BIOS and fan topology in ProgramData\Aeris\calibration.json. Partial runs preserve the previous report. Calibration does not rewrite your curves or bypass firmware limits. Physical calibration sweeps and other G15 variants still require validation. This is not universal fan control for every PC.
 
 The application and installer do not have an Authenticode publisher signature. Git commit signatures are separate from Windows code signing. No custom BIOS or kernel driver is installed. Aeris does not send telemetry over the network.
 
-PREVIEW VALIDATION
-The candidate service was installed as Automatic/LocalSystem and observed running in session zero. A full power-on before sign-in still requires a manual reboot check. The interface and simulated controller tests passed.
+STARTUP VALIDATION
+The service is configured as Automatic/LocalSystem in session zero. A full power-on before sign-in still requires a manual reboot check. The interface and simulated controller tests passed.
 
 RECOVERY FIX
 Recovery-state reads and atomic replacement now tolerate concurrent watchdog access and brief Windows sharing locks. Persistent storage or hardware failures still pause boost and leave a visible warning.

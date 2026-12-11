@@ -4,17 +4,17 @@
 
 A lightweight Windows 11 utility for fan control and four-zone keyboard lighting on the **Dell G15 5525**. Built with C#/.NET 10, WPF and a system tray interface. The application, installer, documentation and diagnostics are in English.
 
-**Latest release: 1.6.1 · Windows 11 x64**
+**Latest release: 1.8.0 · Windows 11 x64**
 
-[**Download the Windows installer**](https://github.com/raffsshp/aeris/releases/download/v1.6.1/Aeris-Setup-1.6.1-x64.exe) · [SHA-256 checksum](https://github.com/raffsshp/aeris/releases/download/v1.6.1/SHA256SUMS.txt) · [GitHub release](https://github.com/raffsshp/aeris/releases/tag/v1.6.1) · [Build instructions](docs/BUILD.md)
+[**Download the Windows installer**](https://github.com/raffsshp/aeris/releases/download/v1.8.0/Aeris-Setup-1.8.0-x64.exe) · [SHA-256 checksum](https://github.com/raffsshp/aeris/releases/download/v1.8.0/SHA256SUMS.txt) · [GitHub release](https://github.com/raffsshp/aeris/releases/tag/v1.8.0) · [Build instructions](docs/BUILD.md)
 
-The installer includes the .NET runtime, an optional automatic fan service and the sign-in tray interface. See [what changed in 1.6.1](CHANGELOG.md#161--2026-12-03).
+The installer includes the .NET runtime, an optional automatic fan service and the sign-in tray interface. See [what changed in 1.8.0](CHANGELOG.md#180--2026-12-08).
 
-**Persistence and diagnostics preview: 1.8.0** — [Download preview installer](https://github.com/raffsshp/aeris/releases/download/v1.8.0/Aeris-Setup-1.8.0-x64.exe) · [Preview release and checksum](https://github.com/raffsshp/aeris/releases/tag/v1.8.0). Adds automatic fan recovery, a service-progress watchdog, persistent thermal history and GPU diagnostics alongside calibration. Other G15 models remain experimental; this is not universal PC fan control. Version 1.6.1 remains the stable release.
+Version 1.8.0 adds automatic recovery of the selected fan mode, an independent service-progress watchdog, five-minute thermal history, timestamped temperature peaks and GPU power diagnostics. Compatible Dell G15 variants can discover their thermal interface and calibrate boost-to-RPM behavior. Other G15 models remain experimental; support depends on the firmware protocol.
 
-![Thermal dashboard](docs/images/thermal.png)
+![Thermal dashboard with simulated readings](docs/images/thermal-history.png)
 
-Version 1.6.1 fixes recovery-journal file-sharing failures that could pause boost during gaming, and enforces a single production interface across versions and sessions. It includes the pre-sign-in service. A complete power-on before sign-in still requires a manual reboot check. Firmware boost-to-RPM behavior is hardware dependent.
+Cooling can run before sign-in through the Windows service. The tray interface opens after sign-in, and reopening it activates the existing window. Firmware boost-to-RPM behavior is hardware dependent.
 
 ## Fan control
 
@@ -33,7 +33,7 @@ Both fans follow the highest selected valid temperature. The primary WMI sensor 
 
 Boost is an additional firmware request, not a direct percentage of RPM. A boost of 30 may result in a different measured speed depending on temperature, firmware and the fan. Aeris does not calculate RPM as baseline plus a fixed percentage. Positive boost uses the firmware manual-control path required by the Dell interface; **boost 0 restores the captured automatic BIOS profile** and never means turn the fans off.
 
-The selected mode changes only through an explicit mode choice. Baseline cooling, a protection fallback and external Game Shift are separate runtime states. External G/F9 maximum cooling can temporarily override the curve while the selected mode remains highlighted; releasing it resumes the curve. Protection pauses boost without replacing the selection with Off. In the 1.8.0 preview, fresh stable telemetry and fan checks automatically retry the saved mode with a bounded 2/5/15/30/60-second backoff. A fan-response fault waits for observed rotation, and a failed baseline restoration must complete before positive boost resumes. Explicit Off cancels recovery. Older stable versions require an explicit mode retry.
+The selected mode changes only through an explicit mode choice. Baseline cooling, a protection fallback and external Game Shift are separate runtime states. External G/F9 maximum cooling can temporarily override the curve while the selected mode remains highlighted; releasing it resumes the curve. Protection pauses boost without replacing the selection with Off. Fresh stable telemetry and fan checks automatically retry the saved mode with a bounded 2/5/15/30/60-second backoff. A fan-response fault waits for observed rotation, and a failed baseline restoration must complete before positive boost resumes. Explicit Off cancels recovery.
 
 Factory curves from older releases migrate to the new zero-boost defaults. Customized points are preserved. `FirmwareBelow` in legacy JSON is retained for compatibility but no longer controls handoff; the zero-boost portion of the curve does.
 
@@ -43,7 +43,7 @@ Independent recovery attempts to restore the previous profile after a crash or e
 
 With the optional **Aeris Thermal Control** Windows service installed, cooling starts before sign-in and continues when the interface exits. The interface sends settings to the service; only one Aeris controller owns the fans. Without the service, exiting Aeris restores the original profile.
 
-## Persistent control and diagnostics preview
+## Persistent control and diagnostics
 
 The automatic service keeps controlling fans independently of the tray. An independent recovery process restores the captured BIOS profile if its controller stops responding. A separate supervisor monitors actual service-worker progress: after 55 seconds without progress it may terminate only the verified Aeris service process, allowing the configured Windows recovery actions to restart it with saved settings. Suspend and intentional shutdown do not trigger a restart. A last-good `service.backup.json` protects selection after a damaged primary configuration. Persistent hardware failures remain protected; a watchdog cannot repair a failed fan or driver.
 
@@ -55,27 +55,21 @@ Optional CPU Tctl/Tdie or Package, GPU hot spot and memory-junction readings com
 
 Setup warns when AWCCService or OCControlService is enabled/configured; Diagnostics checks running or automatic services. Stop and disable the competing application's service, or uninstall AWCC/OC Controls before using custom boost. Setup does not change Dell services automatically. Preserve the required firmware/WMI drivers. Other controllers can still conflict, and detection does not establish the cause of a GPU power limit.
 
-![Thermal history preview with simulated readings](docs/images/thermal-history.png)
-
-The 1.8.0 candidate passed **207 application checks**. Its isolated installer verified **258 payload files**, ran **118 installed core checks** and uninstalled without altering the existing startup task or Start menu shortcut. Automatic recovery and supervisor deadlines were tested with simulated faults and virtual time; deliberate termination of a hung production service and long-duration hardware testing remain separate validation.
-
-## Hardware calibration preview
+## Hardware calibration
 
 Open **Calibration** after installing the fan service. Aeris detects the model, BIOS, CPU, GPU, fan IDs, linked sensors and firmware profiles. Intel versus AMD and RTX 3050 versus RTX 3060 are discovered automatically; the thermal protocol determines compatibility. Discovery does not change cooling, and installation never starts calibration automatically.
 
-1. Close games, connect AC power and let the notebook cool below 65 °C on the firmware sensor and 60 °C on the GPU. Turn off external Game Shift before starting.
+1. Close games, connect AC power and let the notebook cool below 65 °C on CPU/firmware sensors and 60 °C on the GPU. Turn off external Game Shift before starting.
 2. Click **Start calibration**. Allow 3–6 minutes for the BIOS baseline, boost 10–100 in steps of 10, and native Game Shift when available. Boost 0 records automatic BIOS cooling; the fans are not commanded off.
 3. Inspect each fan's sustained RPM and peak RPM separately. Unstable points are marked. **Copy report** exports the detected hardware and measurements as JSON.
 
-Calibration stops on AC loss, unavailable firmware temperature, temperatures above 75 °C (firmware) or 72 °C (GPU), profile/boost interference, or its seven-minute limit. **Cancel calibration** restores the captured automatic profile. Restoration must be confirmed before the saved fan mode resumes; a failed restoration exposes **Retry restoration** and keeps independent recovery armed. Only a complete report with stable nonzero boost-100 measurements, plus stable Game Shift when supported, replaces a previous calibration.
+Calibration stops on AC loss, unavailable firmware temperature, temperatures above 75 °C (CPU/firmware), 72 °C (GPU), 85 °C (GPU hot spot) or 90 °C (GPU memory), profile/boost interference, or its seven-minute limit. Optional sensor limits apply when their readings are valid. **Cancel calibration** restores the captured automatic profile. Restoration must be confirmed before the saved fan mode resumes; a failed restoration exposes **Retry restoration** and keeps independent recovery armed. Only a complete report with stable nonzero boost-100 measurements, plus stable Game Shift when supported, replaces a previous calibration.
 
 The report is saved in `%PROGRAMDATA%\Aeris\calibration.json` and tied to the machine, BIOS and discovered fan topology. A changed fingerprint requires recalibration on experimental models. Unknown protocols receive no fan writes. The existing G15 5525 protocol remains available without mandatory recalibration. Idle calibration measures behavior at the observed temperatures; it does not guarantee the same RPM under gaming load or replace the temperature/boost curves. Aeris does not bypass firmware RPM limits, flash the BIOS or apply boost above 100.
 
-The 1.7.0 preview passed simulated calibration and UI tests. Read-only discovery confirmed a G15 5525 / BIOS 1.28.0 with fan IDs 50 and 51 and native Game Shift support. Physical calibration sweeps and other G15 variants still require validation. Lighting compatibility remains limited to the existing AW-ELC controller.
+Discovery confirmed a G15 5525 / BIOS 1.28.0 with fan IDs 50 and 51 and native Game Shift support. Calibration does not establish support for untested G15 variants. Lighting compatibility remains limited to the existing AW-ELC controller.
 
 ![Calibration tab with simulated hardware](docs/images/calibration.png)
-
-Validation: **182 application checks passed**. The isolated preview installer verified **256 payload files**, passed **96 installed core checks** and uninstalled successfully without changing the existing startup task or Start menu shortcut. The installed production version was left running.
 
 ## Appearance
 
@@ -85,7 +79,7 @@ The title-bar theme icon cycles **System → Light → Dark** with a single clic
 
 ## Displays
 
-Monitor controls are hidden and inactive in 1.6.1. Opening Aeris does not discover displays, send brightness commands or create dimming overlays. The experimental display implementation remains in the source for future work.
+Monitor controls are hidden and inactive. Opening Aeris does not discover displays, send brightness commands or create dimming overlays. The experimental display implementation remains in the source for future work.
 
 ## Keyboard
 
@@ -103,7 +97,7 @@ Firmware may require physical keyboard/touchpad activity before lighting respond
 
 ## Install
 
-1. Download [Aeris-Setup-1.6.1-x64.exe](https://github.com/raffsshp/aeris/releases/download/v1.6.1/Aeris-Setup-1.6.1-x64.exe) and [SHA256SUMS.txt](https://github.com/raffsshp/aeris/releases/download/v1.6.1/SHA256SUMS.txt).
+1. Download [Aeris-Setup-1.8.0-x64.exe](https://github.com/raffsshp/aeris/releases/download/v1.8.0/Aeris-Setup-1.8.0-x64.exe) and [SHA256SUMS.txt](https://github.com/raffsshp/aeris/releases/download/v1.8.0/SHA256SUMS.txt).
 2. Run setup from your own administrator account. The .NET runtime is included.
 3. Keep **Start fan control before sign-in** enabled to install the automatic Windows service. Choose whether to open the tray interface after sign-in and create a desktop shortcut.
 4. Open Aeris and select a fan mode. Closing the window keeps it in the tray; with the service installed, **Exit** closes the interface while cooling continues. Choose **Off / BIOS** to stop custom fan control.
@@ -118,9 +112,9 @@ The executable and installer are not Authenticode-signed. A signed Git commit is
 
 Windows 11 x64 build 22000+, Dell G15 5525, administrator access, the Alienware WMI thermal interface, AW-ELC `187C:0550` for lighting, and NVML for optional NVIDIA temperatures.
 
-Version 1.6.1 passed **165 application checks**. The isolated installer verified **256 payload files**, passed **86 installed core checks** and uninstalled successfully while preserving the existing Start menu shortcut.
+Version 1.8.0 passed **207 application checks**. The isolated installer verified **258 payload files**, passed **118 installed core checks** and uninstalled without altering the existing startup task or Start menu shortcut. Automatic recovery and supervisor deadlines were tested with simulated faults and virtual time; deliberate termination of a hung production service and long-duration hardware testing remain separate validation.
 
-The 1.6.1 local upgrade preserved Turbo and verified one interface after two duplicate launch attempts. Under Minecraft load, 30 consecutive read-only samples showed 88–91 °C on the primary sensor, 56 °C on the GPU, profile 171/Game Shift, and roughly 5,000 RPM on both fans without control errors. A separate native capture observed a 5,700 RPM peak followed by about 5,000 RPM; a diagnostic-client timeout ended that capture after approximately 107 seconds and the previous Turbo setting was restored. A complete reboot and long-duration thermal testing remain separate checks.
+A read-only Minecraft capture recorded 120 samples in profile 171/Game Shift without control errors. CPU Tctl/Tdie peaked at 96.25 °C, GPU core at 71 °C and reported GPU power at 132 W. These observations do not establish long-duration recovery reliability or diagnose the cause of a GPU power cap. A complete power-on before sign-in still requires a manual reboot check.
 
 Validated with BIOS 1.28.0 and RTX 3060 Laptop GPU. Native Game Shift was confirmed in approximately 280–320 ms with peaks around 5,900/5,800 RPM; RPM readings appeared after approximately 2.5 seconds. This is not long-duration noise/temperature calibration or support for other models.
 

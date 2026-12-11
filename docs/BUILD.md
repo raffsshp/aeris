@@ -67,7 +67,7 @@ Run read-only inventory and telemetry from an administrator PowerShell session:
 
 Reports go to the ignored `diagnostics/` directory. Explicit display software-dimming and native fan probes are also available. The fan hardware probe temporarily changes cooling, arms recovery and attempts to restore the original state; avoid concurrent active fan controllers.
 
-Read-only discovery for the calibration preview:
+Read-only hardware discovery:
 
 ```powershell
 $process = Start-Process ./dist/Aeris-1.8.0/Aeris.exe -ArgumentList '--hardware-discovery diagnostics/device.json' -Verb RunAs -WindowStyle Hidden -Wait -PassThru

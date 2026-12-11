@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.8.0 preview — 2026-12-08
+## 1.8.0 — 2026-12-08
 
 - Replaced service and standalone permanent fault latching with automatic recovery of the saved selection after fresh, stable sensor and fan checks. Retries back off through 2/5/15/30/60 seconds; stopped-fan and pending-restoration protection remain active. Explicit Off cancels boost recovery.
 - Reopened the WMI/NVML connection during recovery without changing the hardware calibration fingerprint.
