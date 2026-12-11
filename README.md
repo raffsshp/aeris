@@ -10,6 +10,8 @@ A lightweight Windows 11 utility for fan control and four-zone keyboard lighting
 
 The installer includes the .NET runtime, an optional automatic fan service and the sign-in tray interface. See [what changed in 1.8.0](CHANGELOG.md#180--2026-12-08).
 
+[Project handoff — 2026-12-10 · v1.8.0](docs/handoffs/2026-12-10-v1.8.0.md)
+
 Version 1.8.0 adds automatic recovery of the selected fan mode, an independent service-progress watchdog, five-minute thermal history, timestamped temperature peaks and GPU power diagnostics. Compatible Dell G15 variants can discover their thermal interface and calibrate boost-to-RPM behavior. Other G15 models remain experimental; support depends on the firmware protocol.
 
 ![Thermal dashboard with simulated readings](docs/images/thermal-history.png)
